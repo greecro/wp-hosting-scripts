@@ -866,6 +866,10 @@ log "Antispam Bee aktiviert"
 sudo -u "$SYSTEM_USER" wp plugin install simple-cloudflare-turnstile --activate --path="$SITE_PATH" --allow-root || warn "Install-Schritt fehlgeschlagen, uebersprungen"
 log "Cloudflare Turnstile installiert (→ Site Key + Secret Key in WP-Admin eintragen)"
 
+# ── IT-Recht Kanzlei (Rechtstexte-Schnittstelle: Impressum, Datenschutz, AGB) ─
+sudo -u "$SYSTEM_USER" wp plugin install legal-texts-connector-it-recht-kanzlei --activate --path="$SITE_PATH" --allow-root || warn "Install-Schritt fehlgeschlagen, uebersprungen"
+log "IT-Recht Kanzlei Connector installiert (→ API-Token im Mandantenportal erzeugen, in WP-Admin eintragen, Texte übertragen)"
+
 # ── Nginx Helper (FastCGI Cache-Invalidierung — für alle Site-Typen) ───────
 sudo -u "$SYSTEM_USER" wp plugin install nginx-helper --activate --path="$SITE_PATH" --allow-root || warn "Install-Schritt fehlgeschlagen, uebersprungen"
 sudo -u "$SYSTEM_USER" wp option update rt_wp_nginx_helper_options \
