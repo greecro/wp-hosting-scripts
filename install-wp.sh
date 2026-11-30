@@ -863,6 +863,13 @@ if [[ "$SITE_TYPE" == "woocommerce" ]]; then
     if [[ -f "${PLUGINS_DIR}/pixel-manager-pro.zip" ]]; then
         install_local_zip "${PLUGINS_DIR}/pixel-manager-pro.zip" "Pixel Manager PRO"
         log "Pixel Manager PRO installiert (TikTok/Pinterest/Bing + Server-Side CAPI)"
+        # Microsoft Clarity gibt es erst ab 1.68.0: mit 1.58.9 stand die ID in den Optionen,
+        # aber nie im HTML. Eine veraltete Bucket-ZIP soll auffallen, nicht still durchlaufen.
+        PMW_MIN="1.68.0"
+        PMW_VER=$(sudo -u "$SYSTEM_USER" wp plugin get pixel-manager-pro-for-woocommerce --field=version --path="$SITE_PATH" 2>/dev/null || true)
+        if [[ -z "$PMW_VER" || "$(printf '%s\n%s\n' "$PMW_MIN" "$PMW_VER" | sort -V | head -n1)" != "$PMW_MIN" ]]; then
+            warn "Pixel Manager PRO ${PMW_VER:-unbekannt} ist älter als ${PMW_MIN} (kein Clarity) — neuere pixel-manager-pro.zip in den Plugin-Bucket legen"
+        fi
     else
         warn "Pixel Manager PRO ZIP fehlt: ${PLUGINS_DIR}/pixel-manager-pro.zip — für TikTok/Pinterest/Bing + CAPI nötig"
     fi
