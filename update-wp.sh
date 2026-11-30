@@ -116,6 +116,11 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
 
     # Maintenance Mode aktivieren (custom flag — zeigt eigene Seite)
     MAINT_FLAG="${SITE_PATH}/wp-content/.maintenance-active"
+    # Vorzustand merken: Eine Site, die schon im Wartungsmodus ist (noch kein Go-Live),
+    # muss es nach dem Update bleiben. Bis 2026-11-30 löschte das Script das Flag immer
+    # und schaltete so drei Shops ohne Freigabe live (Roma WHS-19).
+    MAINT_WAS_ACTIVE=false
+    [ -e "$MAINT_FLAG" ] && MAINT_WAS_ACTIVE=true
     touch "$MAINT_FLAG" && chown "${SYSTEM_USER}:www-data" "$MAINT_FLAG" 2>/dev/null || true
 
     # ── Pre-Update-Snapshot ──────────────────────────────────────────────
@@ -181,8 +186,12 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     $WP_CMD transient delete --all 2>/dev/null || true
     log "  Cache geleert"
 
-    # Maintenance Mode deaktivieren
-    rm -f "${SITE_PATH}/wp-content/.maintenance-active" 2>/dev/null || true
+    # Maintenance Mode deaktivieren, aber nur wenn das Script ihn selbst eingeschaltet hat
+    if $MAINT_WAS_ACTIVE; then
+        log "  Wartungsmodus bleibt an (war vor dem Update aktiv)"
+    else
+        rm -f "$MAINT_FLAG" 2>/dev/null || true
+    fi
 
     if $SITE_OK; then
         UPDATED+=("$DOMAIN")
