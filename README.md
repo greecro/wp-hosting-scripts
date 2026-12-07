@@ -343,7 +343,7 @@ r2:wp-plugins/                          ← private/Pro-Plugin-ZIPs
 ├── fluentformpro.zip                   ← Fluent Forms Pro (alle Sites)
 ├── pixel-manager-pro.zip               ← alle Ad-Pixel + Server-Side CAPI (Woo)
 ├── advanced-database-cleaner-premium.zip ← DB-Bereinigung (Woo)
-├── permalink-manager-pro.zip           ← Permalinks (Woo)
+├── permalink-manager-pro.zip           ← Permalinks (Woo), wird nicht mehr installiert (WPHO-202)
 ├── happyfiles-pro.zip                  ← Medienordner (Woo)
 ├── tp-byok-bridge.zip                  ← AI-Übersetzung für TranslatePress (Woo)
 └── seopress-pro.zip

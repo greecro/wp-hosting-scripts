@@ -811,10 +811,12 @@ if [[ "$SITE_TYPE" == "woocommerce" ]]; then
     # und Rechnungen kommen aus externen Diensten, die je Shop ein eigenes Plugin mitbringen.
 
     # Weitere Pro-Plugins aus dem Bucket (Entscheidung 2026-10-26): Datenbank-Bereinigung,
-    # Permalinks, Medienordner und die BYOK-Brücke für TranslatePress (braucht dessen Free-Basis
+    # Medienordner und die BYOK-Brücke für TranslatePress (braucht dessen Free-Basis
     # von oben). Lizenzen je Shop von Hand. GP Premium bewusst nicht: braucht das GeneratePress-
-    # Theme als aktives Theme, auf Blocksy lädt es keins seiner Module.
-    for PZ in advanced-database-cleaner-premium permalink-manager-pro happyfiles-pro tp-byok-bridge; do
+    # Theme als aktives Theme, auf Blocksy lädt es keins seiner Module. Permalink Manager Pro
+    # entfernt (2026-12-07, WPHO-202): lief ohne Lizenz, bekam keine Sicherheitsupdates und
+    # wurde auf keinem Shop gebraucht; Kategoriepfade kann WooCommerce selbst (/produkt/%product_cat%).
+    for PZ in advanced-database-cleaner-premium happyfiles-pro tp-byok-bridge; do
         if install_local_zip "${PLUGINS_DIR}/${PZ}.zip" "$PZ"; then
             log "${PZ} installiert"
         fi
