@@ -649,7 +649,7 @@ sudo -u "$SYSTEM_USER" wp option update medium_size_h    "0"    --path="$SITE_PA
 sudo -u "$SYSTEM_USER" wp option update large_size_w     "1200" --path="$SITE_PATH" --allow-root
 sudo -u "$SYSTEM_USER" wp option update large_size_h     "0"    --path="$SITE_PATH" --allow-root
 
-log "Einstellungen gesetzt (Timezone: Europe/Berlin, Sprache: English, Permalinks: /%category%/%postname%/)"
+log "Einstellungen gesetzt (Timezone: Europe/Berlin, Sprache: ${WP_LOCALE}, Permalinks: /%category%/%postname%/)"
 
 # ── Theme: Blocksy + Child ────────────────────────────────────────────────
 # Blocksy als Standard-Theme (FSE-fähig, performant). Child wird aktiviert,
@@ -928,6 +928,11 @@ rm -f "${SITE_PATH}/readme.html" \
 # WooCommerce-Tracking + Marketing + Einstellungen
 if [[ "$SITE_TYPE" == "woocommerce" ]]; then
     sudo -u "$SYSTEM_USER" wp option update woocommerce_allow_tracking "no"                  --path="$SITE_PATH" --allow-root 2>/dev/null || true
+    # WooCommerce-eigener „Coming soon“-Modus aus: Vor dem Go-Live schützt unser Wartungsmodus
+    # (.maintenance-active). Woos Modus versteckt sonst Shop-Seiten und die AGB (Terms-Seite) und bliebe
+    # nach dem Go-Live still an (best4software.com, WPHO-37).
+    sudo -u "$SYSTEM_USER" wp option update woocommerce_coming_soon "no"                     --path="$SITE_PATH" --allow-root 2>/dev/null || true
+    sudo -u "$SYSTEM_USER" wp option update woocommerce_store_pages_only "no"                --path="$SITE_PATH" --allow-root 2>/dev/null || true
     sudo -u "$SYSTEM_USER" wp option update woocommerce_show_marketplace_suggestions "no"    --path="$SITE_PATH" --allow-root 2>/dev/null || true
     sudo -u "$SYSTEM_USER" wp option update woocommerce_remote_logging_enabled "no"          --path="$SITE_PATH" --allow-root 2>/dev/null || true
     sudo -u "$SYSTEM_USER" wp option update woocommerce_default_country "DE"                 --path="$SITE_PATH" --allow-root 2>/dev/null || true
