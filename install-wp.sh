@@ -433,6 +433,10 @@ server {
     location ~* /wp-config[^/]*\$                { deny all; }
     location ~ /(readme\.html|license\.txt)\$   { deny all; }
     location ~* /(?:uploads|files)/.*\.php\$     { deny all; }
+    # Direkte Aufrufe von PHP-Dateien aus wp-admin/includes und wp-includes: legitim nie (WordPress bindet sie
+    # nur ein), Scanner erzeugen damit aber PHP-Fatals im Log (WPHO-205). Ausnahme: wp-tinymce.php (klassischer Editor).
+    location ~* ^/wp-admin/includes/.*\.php\$  { deny all; }
+    location ~* ^/wp-includes/(?!js/tinymce/wp-tinymce\.php\$).*\.php\$ { deny all; }
 
     location ~ \.php\$ {
         include snippets/fastcgi-php.conf;
