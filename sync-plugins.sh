@@ -90,7 +90,7 @@ fi
 
 info "Hinweis: Neue Sites bekommen die ZIPs automatisch beim install-wp.sh."
 info "Bestehende Sites müssen manuell aktualisiert werden:"
-echo "  wp plugin install /etc/wp-hosting/plugins/<plugin>.zip --activate --force \\"
-echo "    --path=/var/www/<domain> --allow-root"
-echo "  wp theme install /etc/wp-hosting/themes/<theme>.zip --force \\"
-echo "    --path=/var/www/<domain> --allow-root"
+echo "  runuser -u <site-user> -- wp plugin install /etc/wp-hosting/plugins/<plugin>.zip --activate --force \\"
+echo "    --path=/var/www/<domain>        (nie --allow-root: sonst gehören die Dateien root)"
+echo "  runuser -u <site-user> -- wp theme install /etc/wp-hosting/themes/<theme>.zip --force \\"
+echo "    --path=/var/www/<domain>"

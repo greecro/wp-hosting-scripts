@@ -4,6 +4,20 @@
 
 set -euo pipefail
 
+# wp-cli als Besitzer des Site-Verzeichnisses, nie als root: Mit --allow-root entstehen
+# root-eigene Dateien (Plugins, Logs in uploads/), und Updates aus dem WP-Admin scheitern
+# (2026-12-07, WPHO-9). Gehärtet wie in dashy-wp-update. Optional: WP_AS_TIMEOUT (Sekunden),
+# WP_AS_PACKAGES_DIR (gemeinsames wp-cli-Paketverzeichnis, z. B. für doctor).
+wp_as() {  # wp_as <site_path> <wp-args…>
+    local p="$1" u; shift
+    u=$(stat -c %U "$p") || return 1
+    if [[ "$u" == "root" ]]; then echo "wp_as: ${p} gehört root, kein wp-cli-Aufruf" >&2; return 1; fi
+    timeout "${WP_AS_TIMEOUT:-0}" runuser -u "$u" -- env -i PATH=/usr/local/bin:/usr/bin:/bin \
+        HOME=/nonexistent LANG=C.UTF-8 WP_CLI_CONFIG_PATH=/dev/null \
+        WP_CLI_PACKAGES_DIR="${WP_AS_PACKAGES_DIR:-/nonexistent}" WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 \
+        wp --path="$p" --no-color "$@"
+}
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; BOLD='\033[1m'; NC='\033[0m'
 log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
@@ -53,7 +67,7 @@ echo ""
 
 # Alle WP-User anzeigen
 info "WordPress-Benutzer dieser Site:"
-wp user list --path="$SITE_PATH" --allow-root --fields=ID,user_login,user_email,roles 2>/dev/null || true
+wp_as "$SITE_PATH" user list --fields=ID,user_login,user_email,roles 2>/dev/null || true
 echo ""
 
 read -rp "Benutzername zum Zurücksetzen [${CURRENT_USER}]: " TARGET_USER
@@ -80,13 +94,11 @@ esac
 # Passwort zurücksetzen
 # Passwort per stdin (--prompt=user_pass), nicht als argv; stdout weg, weil wp-cli bei
 # --prompt die zusammengesetzte Kommandozeile samt Passwort druckt.
-printf '%s\n' "$NEW_PASS" | wp user update "$TARGET_USER" --prompt=user_pass --quiet \
-    --path="$SITE_PATH" --allow-root >/dev/null
+printf '%s\n' "$NEW_PASS" | wp_as "$SITE_PATH" user update "$TARGET_USER" --prompt=user_pass --quiet >/dev/null
 log "Passwort zurückgesetzt für: ${TARGET_USER}"
 
 # Alle Sessions dieses Users invalidieren (Sicherheit)
-wp user session destroy "$TARGET_USER" --all \
-    --path="$SITE_PATH" --allow-root 2>/dev/null || true
+wp_as "$SITE_PATH" user session destroy "$TARGET_USER" --all 2>/dev/null || true
 log "Alle aktiven Sessions beendet"
 
 # Credentials-Datei aktualisieren

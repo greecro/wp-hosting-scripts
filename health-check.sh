@@ -5,6 +5,20 @@
 
 set -euo pipefail
 
+# wp-cli als Besitzer des Site-Verzeichnisses, nie als root: Mit --allow-root entstehen
+# root-eigene Dateien (Plugins, Logs in uploads/), und Updates aus dem WP-Admin scheitern
+# (2026-12-07, WPHO-9). Gehärtet wie in dashy-wp-update. Optional: WP_AS_TIMEOUT (Sekunden),
+# WP_AS_PACKAGES_DIR (gemeinsames wp-cli-Paketverzeichnis, z. B. für doctor).
+wp_as() {  # wp_as <site_path> <wp-args…>
+    local p="$1" u; shift
+    u=$(stat -c %U "$p") || return 1
+    if [[ "$u" == "root" ]]; then echo "wp_as: ${p} gehört root, kein wp-cli-Aufruf" >&2; return 1; fi
+    timeout "${WP_AS_TIMEOUT:-0}" runuser -u "$u" -- env -i PATH=/usr/local/bin:/usr/bin:/bin \
+        HOME=/nonexistent LANG=C.UTF-8 WP_CLI_CONFIG_PATH=/dev/null \
+        WP_CLI_PACKAGES_DIR="${WP_AS_PACKAGES_DIR:-/nonexistent}" WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 \
+        wp --path="$p" --no-color "$@"
+}
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; BOLD='\033[1m'; NC='\033[0m'
 log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
@@ -136,8 +150,9 @@ for f in "${SITES_DIR}"/*.txt; do
 
     # Redis-Check (Object Cache aktiv?)
     if [[ -d "$SITE_PATH" ]] && command -v wp &>/dev/null; then
-        REDIS_OK=$(wp redis status --path="$SITE_PATH" --allow-root 2>/dev/null | grep -ci "connected" || echo "0")
-        if [[ "$REDIS_OK" -gt 0 ]]; then
+        # Ausgabe folgt der Site-Sprache: "Connected" bzw. "Verbunden"; grep -c druckt 0 auch ohne Treffer
+        REDIS_OK=$(wp_as "$SITE_PATH" redis status 2>/dev/null | grep -ciE "^Status: (connected|verbunden)" || true)
+        if [[ "${REDIS_OK:-0}" -gt 0 ]]; then
             REDIS_STATUS="${GREEN}OK${NC}"
         else
             REDIS_STATUS="${YELLOW}OFF${NC}"
@@ -172,9 +187,13 @@ echo ""
 if [[ "${1:-}" == "--doctor" ]] || [[ "${2:-}" == "--doctor" ]]; then
     if command -v wp &>/dev/null; then
         # wp-cli doctor Package installieren falls nötig
-        if ! wp package list --allow-root 2>/dev/null | grep -q "doctor-command"; then
+        # Gemeinsames Paketverzeichnis (root installiert, Site-User liest), nicht ~root
+        export WP_AS_PACKAGES_DIR=/opt/wp-cli-packages
+        mkdir -p -m 755 "$WP_AS_PACKAGES_DIR"
+        PKG_LIST=$(WP_CLI_PACKAGES_DIR="$WP_AS_PACKAGES_DIR" wp package list --allow-root 2>/dev/null) || PKG_LIST=""
+        if ! grep -q "doctor-command" <<<"$PKG_LIST"; then
             info "Installiere wp-doctor Package..."
-            wp package install wp-cli/doctor-command:@stable --allow-root 2>/dev/null || \
+            WP_CLI_PACKAGES_DIR="$WP_AS_PACKAGES_DIR" wp package install wp-cli/doctor-command:@stable --allow-root 2>/dev/null || \
                 warn "wp-doctor konnte nicht installiert werden"
         fi
 
@@ -185,7 +204,7 @@ if [[ "${1:-}" == "--doctor" ]] || [[ "${2:-}" == "--doctor" ]]; then
             [[ ! -d "$SITE_PATH" ]] && continue
 
             # Timeout 30s pro Site — verhindert dass langsame/kaputte Sites den Check blockieren
-            ISSUES=$(timeout 30 wp doctor check --all --path="$SITE_PATH" --allow-root --format=csv 2>/dev/null \
+            ISSUES=$(WP_AS_TIMEOUT=30 wp_as "$SITE_PATH" doctor check --all --format=csv 2>/dev/null \
                 | tail -n +2 | awk -F',' '$2 == "error" || $2 == "warning" {print "  "$2": "$1" ("$3")"}' || true)
             if [[ -n "$ISSUES" ]]; then
                 echo -e "${YELLOW}${DOMAIN}:${NC}"

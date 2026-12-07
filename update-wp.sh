@@ -161,7 +161,8 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     ls -t "${PRE_DIR}/${DOMAIN}_"*.sql.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 
     if $UPDATE_CORE; then
-        if wp_site core update 2>&1 | grep -qE "Success|already"; then
+        CORE_OUT=$(wp_site core update 2>&1) || true
+        if grep -qE "Success|already" <<<"$CORE_OUT"; then
             log "  Core aktualisiert"
         else
             warn "  Core-Update fehlgeschlagen"
@@ -199,7 +200,8 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     echo "[$(date '+%Y-%m-%d %H:%M')] ${DOMAIN}: core=$( $UPDATE_CORE && echo y || echo n) plugins=${PLUGIN_COUNT} themes=${THEME_COUNT} ok=${SITE_OK}" >> "$LOGFILE" 2>/dev/null || true
 
     # Datenbank-Migration falls nötig
-    wp_site core update-db 2>&1 | grep -q "Success" && log "  DB-Schema aktualisiert" || true
+    DBUP_OUT=$(wp_site core update-db 2>&1) || true
+    grep -q "Success" <<<"$DBUP_OUT" && log "  DB-Schema aktualisiert" || true
 
     # Caches leeren
     wp_site cache flush 2>/dev/null || true

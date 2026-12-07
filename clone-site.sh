@@ -4,6 +4,20 @@
 
 set -euo pipefail
 
+# wp-cli als Besitzer des Site-Verzeichnisses, nie als root: Mit --allow-root entstehen
+# root-eigene Dateien (Plugins, Logs in uploads/), und Updates aus dem WP-Admin scheitern
+# (2026-12-07, WPHO-9). Gehärtet wie in dashy-wp-update. Optional: WP_AS_TIMEOUT (Sekunden),
+# WP_AS_PACKAGES_DIR (gemeinsames wp-cli-Paketverzeichnis, z. B. für doctor).
+wp_as() {  # wp_as <site_path> <wp-args…>
+    local p="$1" u; shift
+    u=$(stat -c %U "$p") || return 1
+    if [[ "$u" == "root" ]]; then echo "wp_as: ${p} gehört root, kein wp-cli-Aufruf" >&2; return 1; fi
+    timeout "${WP_AS_TIMEOUT:-0}" runuser -u "$u" -- env -i PATH=/usr/local/bin:/usr/bin:/bin \
+        HOME=/nonexistent LANG=C.UTF-8 WP_CLI_CONFIG_PATH=/dev/null \
+        WP_CLI_PACKAGES_DIR="${WP_AS_PACKAGES_DIR:-/nonexistent}" WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 \
+        wp --path="$p" --no-color "$@"
+}
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; BOLD='\033[1m'; NC='\033[0m'
 log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
@@ -95,9 +109,9 @@ MYSQL_PWD="$DB_ADMIN_PASS" mysqldump -h "$DB_HOST" -u "$DB_ADMIN_USER" \
 log "Datenbank geklont: ${SRC_DB_NAME} → ${DST_DB_NAME}"
 
 # ── wp-config.php anpassen ────────────────────────────────────────────────
-wp config set DB_NAME     "$DST_DB_NAME" --path="$DST_PATH" --allow-root
-wp config set DB_USER     "$DST_DB_USER" --path="$DST_PATH" --allow-root
-wp config set WP_CACHE_KEY_SALT "${DST_DOMAIN}:" --path="$DST_PATH" --allow-root
+wp_as "$DST_PATH" config set DB_NAME     "$DST_DB_NAME"
+wp_as "$DST_PATH" config set DB_USER     "$DST_DB_USER"
+wp_as "$DST_PATH" config set WP_CACHE_KEY_SALT "${DST_DOMAIN}:"
 # DB_PASSWORD ohne wp-cli setzen: `wp config set` nimmt den Wert nur als argv entgegen
 # (Prozessliste) und druckt ihn in der Success-Zeile. Daher die define-Zeile per Bash
 # umschreiben (Passwort ist A-Za-z0-9, in PHP-Single-Quotes unkritisch).
@@ -117,11 +131,9 @@ log "wp-config.php aktualisiert"
 
 # ── URLs in DB ersetzen ───────────────────────────────────────────────────
 info "URLs werden ersetzt..."
-wp search-replace "https://${SRC_DOMAIN}" "https://${DST_DOMAIN}" \
-    --path="$DST_PATH" --allow-root --skip-columns=guid
-wp search-replace "http://${SRC_DOMAIN}" "https://${DST_DOMAIN}" \
-    --path="$DST_PATH" --allow-root --skip-columns=guid
-wp cache flush --path="$DST_PATH" --allow-root 2>/dev/null || true
+wp_as "$DST_PATH" search-replace "https://${SRC_DOMAIN}" "https://${DST_DOMAIN}" --skip-columns=guid
+wp_as "$DST_PATH" search-replace "http://${SRC_DOMAIN}" "https://${DST_DOMAIN}" --skip-columns=guid
+wp_as "$DST_PATH" cache flush 2>/dev/null || true
 log "URLs ersetzt"
 
 # ── PHP-FPM Pool ──────────────────────────────────────────────────────────

@@ -4,6 +4,20 @@
 
 set -euo pipefail
 
+# wp-cli als Besitzer des Site-Verzeichnisses, nie als root: Mit --allow-root entstehen
+# root-eigene Dateien (Plugins, Logs in uploads/), und Updates aus dem WP-Admin scheitern
+# (2026-12-07, WPHO-9). Gehärtet wie in dashy-wp-update. Optional: WP_AS_TIMEOUT (Sekunden),
+# WP_AS_PACKAGES_DIR (gemeinsames wp-cli-Paketverzeichnis, z. B. für doctor).
+wp_as() {  # wp_as <site_path> <wp-args…>
+    local p="$1" u; shift
+    u=$(stat -c %U "$p") || return 1
+    if [[ "$u" == "root" ]]; then echo "wp_as: ${p} gehört root, kein wp-cli-Aufruf" >&2; return 1; fi
+    timeout "${WP_AS_TIMEOUT:-0}" runuser -u "$u" -- env -i PATH=/usr/local/bin:/usr/bin:/bin \
+        HOME=/nonexistent LANG=C.UTF-8 WP_CLI_CONFIG_PATH=/dev/null \
+        WP_CLI_PACKAGES_DIR="${WP_AS_PACKAGES_DIR:-/nonexistent}" WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 \
+        wp --path="$p" --no-color "$@"
+}
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; BOLD='\033[1m'; NC='\033[0m'
 log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
@@ -283,7 +297,7 @@ if $RESTORE_DB && [[ -n "$SQL_FILE" ]]; then
 fi
 
 # ── Caches leeren ─────────────────────────────────────────────────────────
-command -v wp &>/dev/null && wp cache flush --path="$SITE_PATH" --allow-root 2>/dev/null || true
+command -v wp &>/dev/null && wp_as "$SITE_PATH" cache flush 2>/dev/null || true
 [[ -d /var/cache/nginx/wp ]] && rm -rf /var/cache/nginx/wp/* 2>/dev/null || true
 log "Caches geleert"
 
