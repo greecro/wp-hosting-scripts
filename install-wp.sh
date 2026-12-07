@@ -577,6 +577,18 @@ define('WP_CACHE', true);
 if (isset(\$_SERVER['HTTP_X_FORWARDED_PROTO']) && \$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') { \$_SERVER['HTTPS'] = 'on'; }" \
     --allow-root >/dev/null
 
+# Nächste freie Redis-Datenbank (1–15) über alle Sites dieser VM. db0 bleibt frei, damit
+# eine Site ohne WP_REDIS_DATABASE nie den Cache einer anderen sieht (WPHO-209).
+next_redis_db() {
+    local used n
+    used=$(grep -hoE "define\( *'WP_REDIS_DATABASE', *[0-9]+" /var/www/*/wp-config.php 2>/dev/null | grep -oE '[0-9]+$' | sort -n)
+    for n in $(seq 1 15); do grep -qx "$n" <<<"$used" || { echo "$n"; return 0; }; done
+    return 1
+}
+REDIS_DB=$(next_redis_db) || err "Keine freie Redis-Datenbank (1–15) mehr auf dieser VM"
+sudo -u "$SYSTEM_USER" wp config set WP_REDIS_DATABASE "$REDIS_DB" --raw --path="$SITE_PATH" --allow-root >/dev/null
+log "Redis-Datenbank ${REDIS_DB}"
+
 # WP_CACHE_KEY_SALT trennt die Redis-Schlüssel der Sites. wp-cli ab 2.x schreibt ihn mit
 # den übrigen Salts selbst (zufällig je Site); ein zweites define über --extra-php wäre
 # wirkungslos und warnt bei jedem Request. Nur nachtragen, wenn er fehlt (ältere wp-cli).

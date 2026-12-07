@@ -108,10 +108,22 @@ MYSQL_PWD="$DB_ADMIN_PASS" mysqldump -h "$DB_HOST" -u "$DB_ADMIN_USER" \
     | MYSQL_PWD="$DB_ADMIN_PASS" mysql -h "$DB_HOST" -u "$DB_ADMIN_USER" "$DST_DB_NAME"
 log "Datenbank geklont: ${SRC_DB_NAME} → ${DST_DB_NAME}"
 
+# Nächste freie Redis-Datenbank (1–15) über alle Sites dieser VM. db0 bleibt frei, damit
+# eine Site ohne WP_REDIS_DATABASE nie den Cache einer anderen sieht (WPHO-209).
+next_redis_db() {
+    local used n
+    used=$(grep -hoE "define\( *'WP_REDIS_DATABASE', *[0-9]+" /var/www/*/wp-config.php 2>/dev/null | grep -oE '[0-9]+$' | sort -n)
+    for n in $(seq 1 15); do grep -qx "$n" <<<"$used" || { echo "$n"; return 0; }; done
+    return 1
+}
+
 # ── wp-config.php anpassen ────────────────────────────────────────────────
 wp_as "$DST_PATH" config set DB_NAME     "$DST_DB_NAME"
 wp_as "$DST_PATH" config set DB_USER     "$DST_DB_USER"
 wp_as "$DST_PATH" config set WP_CACHE_KEY_SALT "${DST_DOMAIN}:"
+# Die kopierte wp-config trägt noch die Redis-DB der Quelle: eigene vergeben
+REDIS_DB=$(next_redis_db) || err "Keine freie Redis-Datenbank (1–15) mehr auf dieser VM"
+wp_as "$DST_PATH" config set WP_REDIS_DATABASE "$REDIS_DB" --raw >/dev/null
 # DB_PASSWORD ohne wp-cli setzen: `wp config set` nimmt den Wert nur als argv entgegen
 # (Prozessliste) und druckt ihn in der Success-Zeile. Daher die define-Zeile per Bash
 # umschreiben (Passwort ist A-Za-z0-9, in PHP-Single-Quotes unkritisch).

@@ -183,10 +183,21 @@ done < "$_cfg" > "$_tmp"
 [[ $_n -eq 1 ]] || { rm -f "$_tmp"; err "wp-config.php: DB_PASSWORD-Zeile ${_n}x gefunden (erwartet 1)"; }
 chown --reference="$_cfg" "$_tmp"; mv "$_tmp" "$_cfg"
 
+# Nächste freie Redis-Datenbank (1–15) über alle Sites dieser VM. db0 bleibt frei, damit
+# eine Site ohne WP_REDIS_DATABASE nie den Cache einer anderen sieht (WPHO-209).
+next_redis_db() {
+    local used n
+    used=$(grep -hoE "define\( *'WP_REDIS_DATABASE', *[0-9]+" /var/www/*/wp-config.php 2>/dev/null | grep -oE '[0-9]+$' | sort -n)
+    for n in $(seq 1 15); do grep -qx "$n" <<<"$used" || { echo "$n"; return 0; }; done
+    return 1
+}
+
 # Redis
 wp config set WP_REDIS_HOST     "127.0.0.1" --path="$SITE_PATH" --allow-root
 wp config set WP_REDIS_PORT     "6379"       --path="$SITE_PATH" --allow-root
 wp config set WP_CACHE_KEY_SALT "${DOMAIN}:" --path="$SITE_PATH" --allow-root
+REDIS_DB=$(next_redis_db) || err "Keine freie Redis-Datenbank (1–15) mehr auf dieser VM"
+wp config set WP_REDIS_DATABASE "$REDIS_DB" --raw --path="$SITE_PATH" --allow-root >/dev/null
 
 # Performance & Sicherheit (analog install-wp.sh)
 wp config set DISABLE_WP_CRON      "true"  --raw --path="$SITE_PATH" --allow-root
