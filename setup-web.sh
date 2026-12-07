@@ -94,9 +94,9 @@ WP_ADMIN_EMAIL="${WP_ADMIN_EMAIL:-}"; ask WP_ADMIN_EMAIL "Standard-Admin-E-Mail 
 # unter Port 81 (Auto-Detect); Caddy hat keinen solchen Admin-Port → kein Scan mehr.
 if [[ -z "${NPM_IP:-}" ]]; then
     if $NONINT; then
-        err "NPM_IP ist im --config-Modus Pflicht (IP des Reverse-Proxy/Caddy, z.B. 10.1.2.2) — sonst ist Real-IP kaputt und ufw sperrt den Proxy von phpMyAdmin/Filebrowser aus."
+        err "NPM_IP ist im --config-Modus Pflicht (IP des Reverse-Proxy/Caddy, z.B. 192.168.1.50) — sonst ist Real-IP kaputt und ufw sperrt den Proxy von phpMyAdmin/Filebrowser aus."
     else
-        read -rp "IP-Adresse des Reverse-Proxy (Caddy, z.B. 10.1.2.2, für Real-IP): " NPM_IP
+        read -rp "IP-Adresse des Reverse-Proxy (Caddy, z.B. 192.168.1.50, für Real-IP): " NPM_IP
         [[ -z "$NPM_IP" ]] && NPM_IP="127.0.0.1"
     fi
 fi
