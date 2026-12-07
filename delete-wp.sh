@@ -77,12 +77,19 @@ log "PHP-FPM Pool entfernt"
 # ── Datenbank ─────────────────────────────────────────────────────────────
 if [[ -n "$DB_NAME" ]] && [[ -n "$DB_USER" ]]; then
     WEB_VM_IP=$(hostname -I | awk '{print $1}')
-    MYSQL_PWD="$DB_ADMIN_PASS" mysql -h "$DB_HOST" -u "$DB_ADMIN_USER" <<SQL 2>/dev/null || warn "DB-Bereinigung teilweise fehlgeschlagen"
+    MYSQL_PWD="$DB_ADMIN_PASS" mysql -h "$DB_HOST" -u "$DB_ADMIN_USER" <<SQL 2>/dev/null || warn "DB-Bereinigung: mysql meldet einen Fehler"
 DROP DATABASE IF EXISTS \`${DB_NAME}\`;
 DROP USER IF EXISTS '${DB_USER}'@'${WEB_VM_IP}';
 FLUSH PRIVILEGES;
 SQL
-    log "Datenbank und DB-User entfernt"
+    # Erfolg am Zustand belegen, nicht am Exit-Code (WPHO-60): DB und User dürfen nicht mehr existieren.
+    _rest=$(MYSQL_PWD="$DB_ADMIN_PASS" mysql -h "$DB_HOST" -u "$DB_ADMIN_USER" -N -B -e \
+        "SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='${DB_NAME}') + (SELECT COUNT(*) FROM mysql.user WHERE User='${DB_USER}' AND Host='${WEB_VM_IP}');" 2>/dev/null) || _rest="?"
+    if [[ "$_rest" == "0" ]]; then
+        log "Datenbank und DB-User entfernt (geprüft)"
+    else
+        warn "Datenbank oder DB-User noch vorhanden bzw. nicht prüfbar (Rest: ${_rest}) — manuell prüfen: ${DB_NAME} / ${DB_USER}@${WEB_VM_IP}"
+    fi
 else
     warn "Datenbankdaten nicht gefunden — manuell prüfen"
 fi

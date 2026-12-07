@@ -48,7 +48,7 @@ done
 
 say() { $QUIET || echo -e "$1"; }
 
-$QUIET || { clear; echo -e "${BOLD}"
+$QUIET || { clear 2>/dev/null || true; echo -e "${BOLD}"
 echo "╔══════════════════════════════════════════════╗"
 echo "║   WordPress DB-Cleanup                       ║"
 echo "╚══════════════════════════════════════════════╝"
