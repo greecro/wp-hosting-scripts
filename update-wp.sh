@@ -111,7 +111,19 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
         continue
     fi
 
-    WP_CMD="wp --path=${SITE_PATH} --allow-root"
+    # wp-cli läuft als Site-User, nie als root: Mit --allow-root gehörten aktualisierte Plugins
+    # und Themes danach root, und Updates aus dem WP-Admin (PHP läuft als Site-User) scheiterten
+    # auf allen Shops (2026-12-07, ~74.000 Dateien). Gehärtet wie in dashy-wp-update.
+    if ! id -u "$SYSTEM_USER" &>/dev/null; then
+        warn "  Site-User '${SYSTEM_USER}' existiert nicht — übersprungen (kein Update als root)"
+        SKIPPED+=("$DOMAIN"); exec 9>&-
+        continue
+    fi
+    wp_site() {
+        runuser -u "$SYSTEM_USER" -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent LANG=C.UTF-8 \
+            WP_CLI_CONFIG_PATH=/dev/null WP_CLI_PACKAGES_DIR=/nonexistent WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 \
+            wp --path="$SITE_PATH" --skip-packages --no-color "$@"
+    }
     SITE_OK=true
 
     # Maintenance Mode aktivieren (custom flag — zeigt eigene Seite)
@@ -149,7 +161,7 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     ls -t "${PRE_DIR}/${DOMAIN}_"*.sql.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 
     if $UPDATE_CORE; then
-        if $WP_CMD core update 2>&1 | grep -qE "Success|already"; then
+        if wp_site core update 2>&1 | grep -qE "Success|already"; then
             log "  Core aktualisiert"
         else
             warn "  Core-Update fehlgeschlagen"
@@ -161,17 +173,25 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     THEME_COUNT=0
     if $UPDATE_PLUGINS; then
         # Exit-Code von wp erfassen (nicht nur "Updated"-Zeilen zählen)
-        PLUGIN_OUT=$($WP_CMD plugin update --all 2>&1) && PLUGIN_RC=0 || PLUGIN_RC=$?
+        PLUGIN_OUT=$(wp_site plugin update --all 2>&1) && PLUGIN_RC=0 || PLUGIN_RC=$?
         PLUGIN_COUNT=$(echo "$PLUGIN_OUT" | grep -c "Updated" || true)
         [[ ${PLUGIN_RC:-0} -ne 0 ]] && { warn "  Plugin-Update meldete Fehler (rc=${PLUGIN_RC})"; SITE_OK=false; }
         log "  Plugins: ${PLUGIN_COUNT} aktualisiert"
     fi
 
     if $UPDATE_THEMES; then
-        THEME_OUT=$($WP_CMD theme update --all 2>&1) && THEME_RC=0 || THEME_RC=$?
+        THEME_OUT=$(wp_site theme update --all 2>&1) && THEME_RC=0 || THEME_RC=$?
         THEME_COUNT=$(echo "$THEME_OUT" | grep -c "Updated" || true)
         [[ ${THEME_RC:-0} -ne 0 ]] && { warn "  Theme-Update meldete Fehler (rc=${THEME_RC})"; SITE_OK=false; }
         log "  Themes: ${THEME_COUNT} aktualisiert"
+    fi
+
+    # Sicherheitsnetz: root-eigene Dateien in wp-content (z. B. aus manuellen Root-Läufen) an den
+    # Site-User zurückgeben, sonst scheitern spätere Updates aus dem WP-Admin
+    ROOT_FILES=$(find "${SITE_PATH}/wp-content" -user root -print 2>/dev/null | wc -l)
+    if [[ "$ROOT_FILES" -gt 0 ]]; then
+        find "${SITE_PATH}/wp-content" -user root -exec chown -h "${SYSTEM_USER}:${SYSTEM_USER}" {} +
+        warn "  ${ROOT_FILES} root-eigene Dateien in wp-content an ${SYSTEM_USER} zurückgegeben"
     fi
 
     # Pro-Site Detail in Logfile (für Cron-Auswertung)
@@ -179,11 +199,11 @@ for DOMAIN in "${SITES_TO_UPDATE[@]}"; do
     echo "[$(date '+%Y-%m-%d %H:%M')] ${DOMAIN}: core=$( $UPDATE_CORE && echo y || echo n) plugins=${PLUGIN_COUNT} themes=${THEME_COUNT} ok=${SITE_OK}" >> "$LOGFILE" 2>/dev/null || true
 
     # Datenbank-Migration falls nötig
-    $WP_CMD core update-db 2>&1 | grep -q "Success" && log "  DB-Schema aktualisiert" || true
+    wp_site core update-db 2>&1 | grep -q "Success" && log "  DB-Schema aktualisiert" || true
 
     # Caches leeren
-    $WP_CMD cache flush 2>/dev/null || true
-    $WP_CMD transient delete --all 2>/dev/null || true
+    wp_site cache flush 2>/dev/null || true
+    wp_site transient delete --all 2>/dev/null || true
     log "  Cache geleert"
 
     # Maintenance Mode deaktivieren, aber nur wenn das Script ihn selbst eingeschaltet hat
