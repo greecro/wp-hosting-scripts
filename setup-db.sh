@@ -47,6 +47,21 @@ echo -e "${NC}"
 ask WEB_VM_IPS "IPs der Web-VMs, kommagetrennt (z.B. 192.168.1.10,192.168.1.11): "
 [[ -z "${WEB_VM_IPS:-}" ]] && err "Mindestens eine Web-VM-IP angeben (WEB_VM_IPS)."
 
+# SSH-Quellen (WPHO-16): kommagetrennte IPs/Netze, aus denen Port 22 offen ist
+# (Admin-Netz, Fernzugang). Keine Standardwerte im Repo, das Repo ist öffentlich.
+if [[ -z "${SSH_ALLOW_FROM:-}" ]]; then
+    if $NONINT; then
+        err "SSH_ALLOW_FROM ist im --config-Modus Pflicht (kommagetrennte IPs/Netze für Port 22)."
+    else
+        read -rp "SSH erlauben aus (kommagetrennte IPs/Netze, z.B. 192.168.1.0/24,192.168.2.15): " SSH_ALLOW_FROM
+        [[ -z "$SSH_ALLOW_FROM" ]] && err "SSH_ALLOW_FROM darf nicht leer sein (sonst wäre 22 für alle offen)."
+    fi
+fi
+IFS=',' read -ra SSH_SRCS <<< "${SSH_ALLOW_FROM// /}"
+for SRC in "${SSH_SRCS[@]}"; do
+    [[ "$SRC" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] || err "SSH_ALLOW_FROM: '${SRC}' ist keine IPv4-Adresse oder kein Netz"
+done
+
 ask SLACK_WEBHOOK_URL "Slack Incoming Webhook-URL für Alerts (leer = deaktiviert): "
 SLACK_WEBHOOK_URL="${SLACK_WEBHOOK_URL:-}"
 
@@ -353,7 +368,7 @@ mysql -e "FLUSH PRIVILEGES;"
 ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
-ufw allow 22/tcp
+for SRC in "${SSH_SRCS[@]}"; do ufw allow from "$SRC" to any port 22 proto tcp; done
 
 for VM_IP in "${VM_IPS[@]}"; do
     VM_IP=$(echo "$VM_IP" | tr -d ' ')
@@ -362,7 +377,7 @@ for VM_IP in "${VM_IPS[@]}"; do
 done
 
 ufw --force enable
-log "Firewall konfiguriert (22, 3306 von Web-VMs)"
+log "Firewall konfiguriert (22 aus ${SSH_ALLOW_FROM}, 3306 von Web-VMs)"
 
 # ── SSH Hardening (per Drop-in — Ubuntu includet sshd_config.d/*.conf zuerst;
 #    ein 01-* gewinnt per first-match-wins über 50-cloud-init.conf) ──────────

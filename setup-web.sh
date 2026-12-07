@@ -101,6 +101,21 @@ if [[ -z "${NPM_IP:-}" ]]; then
     fi
 fi
 
+# SSH-Quellen (WPHO-16): kommagetrennte IPs/Netze, aus denen Port 22 offen ist
+# (Admin-Netz, Fernzugang). Keine Standardwerte im Repo, das Repo ist öffentlich.
+if [[ -z "${SSH_ALLOW_FROM:-}" ]]; then
+    if $NONINT; then
+        err "SSH_ALLOW_FROM ist im --config-Modus Pflicht (kommagetrennte IPs/Netze für Port 22)."
+    else
+        read -rp "SSH erlauben aus (kommagetrennte IPs/Netze, z.B. 192.168.1.0/24,192.168.2.15): " SSH_ALLOW_FROM
+        [[ -z "$SSH_ALLOW_FROM" ]] && err "SSH_ALLOW_FROM darf nicht leer sein (sonst wäre 22 für alle offen)."
+    fi
+fi
+IFS=',' read -ra SSH_SRCS <<< "${SSH_ALLOW_FROM// /}"
+for SRC in "${SSH_SRCS[@]}"; do
+    [[ "$SRC" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] || err "SSH_ALLOW_FROM: '${SRC}' ist keine IPv4-Adresse oder kein Netz"
+done
+
 # Optionale Felder (leer erlaubt) — nur interaktiv erfragen wenn nicht in Config gesetzt.
 SLACK_WEBHOOK_URL="${SLACK_WEBHOOK_URL:-}";  $NONINT || read -rp "Slack Incoming Webhook-URL für Alerts (leer = deaktiviert): " SLACK_WEBHOOK_URL
 SEOPRESS_KEY="${SEOPRESS_KEY:-}"; $NONINT || { read -rsp "SEOpress Pro Lizenz-Key (leer = überspringen): " SEOPRESS_KEY; echo ""; }
@@ -955,7 +970,7 @@ fi
 ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
-ufw allow 22/tcp
+for SRC in "${SSH_SRCS[@]}"; do ufw allow from "$SRC" to any port 22 proto tcp; done
 # HTTP nur vom Reverse-Proxy (Caddy) — Traffic kommt immer über Cloudflare→Caddy;
 # direkter :80-Zugriff würde CrowdSec/WAF umgehen.
 ufw allow from "$NPM_IP" to any port 80
@@ -963,7 +978,7 @@ ufw allow from "$NPM_IP" to any port 80
 ufw allow from "$NPM_IP" to any port 8080
 ufw allow from "$NPM_IP" to any port 8090
 ufw --force enable
-log "Firewall konfiguriert (22 offen | 80+8080+8090 nur von NPM: ${NPM_IP})"
+log "Firewall konfiguriert (22 aus ${SSH_ALLOW_FROM} | 80+8080+8090 nur von NPM: ${NPM_IP})"
 
 # ── Verzeichnisstruktur ───────────────────────────────────────────────────
 mkdir -p /var/www
@@ -1369,6 +1384,7 @@ mkdir -p /etc/wp-hosting/plugins
     printf 'DB_ADMIN_PASS=%q\n'  "${DB_ADMIN_PASS}"
     printf 'WP_ADMIN_EMAIL=%q\n' "${WP_ADMIN_EMAIL}"
     printf 'NPM_IP=%q\n'         "${NPM_IP}"
+    printf 'SSH_ALLOW_FROM=%q\n' "${SSH_ALLOW_FROM}"
     printf 'RCLONE_REMOTE=%q\n'  "${RCLONE_REMOTE:-}"
     printf 'RCLONE_DEST=%q\n'    "${RCLONE_DEST:-}"
     printf 'PLUGIN_BUCKET=%q\n'  "${PLUGIN_BUCKET:-}"

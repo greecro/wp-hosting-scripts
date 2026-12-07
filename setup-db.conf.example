@@ -10,6 +10,9 @@
 # ── Web-VM-IPs, die auf die DB zugreifen dürfen (Pflicht, kommagetrennt) ──
 WEB_VM_IPS=192.168.1.10,192.168.1.11
 
+# ── SSH-Quellen (Pflicht, kommagetrennt): nur von hier ist Port 22 offen (Admin-Netz, Fernzugang) ──
+SSH_ALLOW_FROM=192.168.1.0/24,192.168.2.15
+
 # ── Benachrichtigungen (optional): Slack Incoming Webhook ──
 # notify() postet Backup-/Disk-Alerts als POST JSON {"text":…} an diese URL.
 # Leer = Alerts bleiben lokal (kein Slack). Format: https://hooks.slack.com/services/…

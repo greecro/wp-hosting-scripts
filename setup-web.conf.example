@@ -22,6 +22,9 @@ WP_ADMIN_EMAIL=admin@deine-domain.de
 # ── NPM / Real-IP (optional; leer = Auto-Detect interaktiv bzw. 127.0.0.1) ──
 NPM_IP=192.168.1.50
 
+# ── SSH-Quellen (Pflicht, kommagetrennt): nur von hier ist Port 22 offen (Admin-Netz, Fernzugang) ──
+SSH_ALLOW_FROM=192.168.1.0/24,192.168.2.15
+
 # ── Benachrichtigungen (optional): Slack Incoming Webhook für Backup-/Disk-/SSL-Alerts ──
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/XXX/YYY/ZZZ
 
