@@ -582,9 +582,15 @@ Stattdessen:
 3. `/usr/local/sbin/wp-cache-purge.sh` nimmt aus dem Marker nur seine Existenz: Domain =
    Ordnername (Regex), Site-Datei `/etc/wp-hosting/sites/<domain>.txt` muss existieren, der Ordner
    muss dem `System-User:` daraus gehören, Marker und Ordner dürfen keine Symlinks sein. Dann
-   löscht es die Cache-Einträge genau dieser Domain (mit/ohne `www.`), dieselbe Logik wie
-   `maintenance.sh` (`cache-purge-lib.sh`). Jeder Marker wird in jedem Fall entfernt, damit die
-   Path-Unit nicht endlos triggert; Exit immer 0.
+   löscht es die Cache-Einträge genau dieser Domain (mit/ohne `www.`; gewertet wird nur die erste
+   `KEY:`-Zeile jeder Cache-Datei), dieselbe Logik wie `maintenance.sh` (`cache-purge-lib.sh`).
+   Jeder Marker wird in jedem Fall entfernt (vorher setzt root den Spool-Ordner auf 0700, damit
+   ein Sticky-Bit des Site-Users nicht stört); lässt er sich trotzdem nicht entfernen, wandert der
+   Ordner nach `/var/lib/wp-cache-purge/.quarantine-<domain>-<zeit>` und die Site hat bis zur
+   Prüfung keinen Purge. Exit immer 0.
+4. Ohne Startgrenze (`StartLimitIntervalSec=0`, `TriggerLimitIntervalSec=0`); die Rate begrenzt
+   der Dienst selbst (1 s Pause je Lauf). `wp-cache-purge-watchdog.timer` prüft alle 5 Minuten,
+   ob die Path-Unit aktiv ist, und startet sie sonst neu (Meldung im Journal).
 
 | Ort | Besitzer | Rechte | Angelegt von |
 |-----|----------|--------|--------------|
@@ -593,7 +599,9 @@ Stattdessen:
 | `wp-content/mu-plugins/cache-purge-marker.php` | Site-User | 0640 | dieselben, Vorlage `/usr/local/lib/wp-hosting/` |
 
 Prüfen: `journalctl -t wp-cache-purge -n 20` zeigt je Lauf Domain und Anzahl bzw. den Grund
-einer Ablehnung; `systemctl status wp-cache-purge.path`. Der Dienst darf nur unter
+einer Ablehnung; `systemctl status wp-cache-purge.path wp-cache-purge-watchdog.timer`.
+PHP muss den Spool schreiben können: ein `open_basedir` im FPM-Pool müsste
+`/var/lib/wp-cache-purge/<domain>` enthalten (die Scripts setzen keinen). Der Dienst darf nur unter
 `/var/cache/nginx` und `/var/lib/wp-cache-purge` schreiben — wer `fastcgi_cache_path` woanders
 hinlegt, muss `ReadWritePaths` in der Unit anpassen.
 

@@ -1238,15 +1238,20 @@ fi
 # Die Lib nutzt auch maintenance.sh (unten) — deshalb vor dessen Installation.
 _sd="$(dirname "$0")"
 if [[ -f "${_sd}/wp-cache-purge.sh" && -f "${_sd}/cache-purge-lib.sh" && -f "${_sd}/cache-purge-marker.php" \
-      && -f "${_sd}/systemd/wp-cache-purge.path" && -f "${_sd}/systemd/wp-cache-purge.service" ]]; then
+      && -f "${_sd}/systemd/wp-cache-purge.path" && -f "${_sd}/systemd/wp-cache-purge.service" \
+      && -f "${_sd}/systemd/wp-cache-purge-watchdog.service" && -f "${_sd}/systemd/wp-cache-purge-watchdog.timer" ]]; then
     install -D -m 644 -o root -g root "${_sd}/cache-purge-lib.sh"      /usr/local/lib/wp-hosting/cache-purge-lib.sh
     install -D -m 644 -o root -g root "${_sd}/cache-purge-marker.php"  /usr/local/lib/wp-hosting/cache-purge-marker.php
     install -D -m 700 -o root -g root "${_sd}/wp-cache-purge.sh"       /usr/local/sbin/wp-cache-purge.sh
     install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.path"    /etc/systemd/system/wp-cache-purge.path
     install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.service" /etc/systemd/system/wp-cache-purge.service
+    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge-watchdog.service" /etc/systemd/system/wp-cache-purge-watchdog.service
+    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge-watchdog.timer"   /etc/systemd/system/wp-cache-purge-watchdog.timer
     install -d -m 755 -o root -g root /var/lib/wp-cache-purge
     systemctl daemon-reload
     systemctl enable --now wp-cache-purge.path >/dev/null 2>&1 || warn "wp-cache-purge.path ließ sich nicht starten"
+    # Selbstheilung: holt die Path-Unit zurück, falls sie in einen Fehlerzustand fällt
+    systemctl enable --now wp-cache-purge-watchdog.timer >/dev/null 2>&1 || warn "wp-cache-purge-watchdog.timer ließ sich nicht starten"
     if systemctl is-active --quiet wp-cache-purge.path; then
         log "Cache-Purge je Site eingerichtet (wp-cache-purge.path aktiv, Spool /var/lib/wp-cache-purge)"
     else

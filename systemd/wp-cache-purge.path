@@ -3,10 +3,14 @@
 # nur, wenn inzwischen ein neuer Marker liegt.
 [Unit]
 Description=FastCGI-Cache-Purge je Site (Marker-Spool)
+StartLimitIntervalSec=0
 
 [Path]
 PathExistsGlob=/var/lib/wp-cache-purge/*/purge
 Unit=wp-cache-purge.service
+# Keine Trigger-Grenze (systemd ≥ 250): sonst ginge die Path-Unit bei vielen Änderungen in
+# "trigger-limit-hit". Die Rate begrenzt der Dienst selbst (Lauf + 1 s).
+TriggerLimitIntervalSec=0
 
 [Install]
 WantedBy=multi-user.target

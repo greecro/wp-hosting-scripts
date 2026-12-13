@@ -28,16 +28,38 @@ else
 fi
 [[ -n "$LIB" ]] && CACHE_DIR=$(wph_cache_dir) || CACHE_DIR=""
 
-# Marker entfernen, ohne Symlinks zu folgen. Ein Nicht-Datei-Marker (Ordner o. ä.) wird mit
-# entfernt; rm -r folgt keinen Symlinks und bleibt per --one-file-system auf diesem Dateisystem.
+# Marker entfernen, ohne Symlinks zu folgen. Vorher den Spool-Ordner normalisieren: der
+# Site-User besitzt ihn und könnte ihn auf 1700 (Sticky) setzen — dann dürfte root ohne
+# CAP_FOWNER den Marker nicht löschen, und die Path-Unit triggerte endlos (Review WHS-26).
+# chmod auf den Ordner selbst (kein Symlink, geprüft; der Elternordner gehört root, er kann
+# nicht ausgetauscht werden). Ein Nicht-Datei-Marker (Ordner) wird samt Inhalt entfernt;
+# find und rm -r folgen keinen Symlinks, --one-file-system bleibt auf diesem Dateisystem.
+# Rückgabe 1, wenn der Marker danach noch existiert.
 drop_marker() {
-    local m="$1"
+    local d="$1" m="$1/purge"
+    chmod 0700 -- "$d" 2>/dev/null || true
     if [[ -L "$m" || -f "$m" ]]; then
-        rm -f -- "$m"
+        rm -f -- "$m" 2>/dev/null
+    elif [[ -d "$m" ]]; then
+        find "$m" -xdev -type d -exec chmod 0700 {} + 2>/dev/null
+        rm -rf --one-file-system -- "$m" 2>/dev/null
     elif [[ -e "$m" ]]; then
-        rm -rf --one-file-system -- "$m"
+        rm -f -- "$m" 2>/dev/null
     fi
-    [[ ! -e "$m" && ! -L "$m" ]] || say "FEHLER: Marker ${m} ließ sich nicht entfernen"
+    [[ ! -e "$m" && ! -L "$m" ]]
+}
+
+# Marker, der sich nicht entfernen lässt: Ordner beiseite stellen (.quarantine-…, der Glob der
+# Path-Unit trifft keine Punkt-Ordner) — sonst Dauerschleife. Die Site hat dann keinen Purge,
+# bis ein Admin den Ordner prüft und neu anlegt (install -d -m 700 -o <user>).
+quarantine() {
+    local d="$1" dom="$2" q
+    q="${SPOOL}/.quarantine-${dom}-$(date +%Y%m%d%H%M%S)"
+    if mv -T -- "$d" "$q" 2>/dev/null; then
+        say "FEHLER: ${dom}: Marker nicht entfernbar — Spool-Ordner nach ${q} verschoben, kein Purge für diese Site bis zur Prüfung"
+    else
+        say "FEHLER: ${dom}: Marker nicht entfernbar und Ordner nicht verschiebbar — bitte sofort prüfen"
+    fi
 }
 
 [[ -d "$SPOOL" && ! -L "$SPOOL" ]] || exit 0
@@ -51,12 +73,17 @@ for d in "$SPOOL"/*/; do
         say "abgelehnt: ${dom} ist ein Symlink"; rm -f -- "$d"; continue
     fi
     if [[ ! "$dom" =~ ^[a-z0-9][a-z0-9.-]*$ || "$dom" == *..* ]]; then
-        say "abgelehnt: ungültiger Ordnername"; drop_marker "$m"; continue
+        say "abgelehnt: ungültiger Ordnername"
+        drop_marker "$d" || quarantine "$d" "invalid"
+        continue
     fi
-    # 2) Marker zuerst entfernen (neue Änderungen während des Purge legen einen neuen an)
+    # 2) Marker zuerst entfernen (neue Änderungen während des Purge legen einen neuen an).
+    #    Lässt er sich nicht entfernen: Ablehnung ohne Purge, Ordner in Quarantäne.
     marker_regular=true
     [[ -f "$m" && ! -L "$m" ]] || marker_regular=false
-    drop_marker "$m"
+    if ! drop_marker "$d"; then
+        quarantine "$d" "$dom"; continue
+    fi
     if ! $marker_regular; then
         say "abgelehnt: ${dom}: Marker ist keine reguläre Datei"; continue
     fi

@@ -1,0 +1,10 @@
+# Selbstheilung für den Cache-Purge (WHS-26): ist wp-cache-purge.path nicht aktiv (z. B. nach
+# einem Fehlerzustand), Fehlerstatus zurücksetzen und die Path-Unit neu starten. Läuft per
+# wp-cache-purge-watchdog.timer. Wer die Path-Unit bewusst stoppt, stoppt auch den Timer.
+[Unit]
+Description=Watchdog für wp-cache-purge.path
+
+[Service]
+Type=oneshot
+# $$ = ein $ für die Shell (systemd ersetzt sonst $NAME selbst)
+ExecStart=/bin/sh -c 'systemctl is-active --quiet wp-cache-purge.path && exit 0; logger -t wp-cache-purge "Watchdog: wp-cache-purge.path nicht aktiv ($$(systemctl is-active wp-cache-purge.path)) — reset-failed und Neustart"; systemctl reset-failed wp-cache-purge.service wp-cache-purge.path; systemctl start wp-cache-purge.path'

@@ -2,10 +2,11 @@
 # einen Marker trägt (WHS-26). Script: /usr/local/sbin/wp-cache-purge.sh, Exit immer 0.
 [Unit]
 Description=FastCGI-Cache-Purge je Site
-# Ein Lauf je Marker-Welle; bei viel Shop-Verkehr (Lagerbestand je Bestellung) kommen
-# mehrere Läufe kurz nacheinander. Die Grenze fängt nur einen echten Fehler-Kreislauf ab.
-StartLimitIntervalSec=60
-StartLimitBurst=30
+# Keine Startgrenze: bei viel Shop-Verkehr (Lagerbestand je Bestellung) kommen Läufe dicht
+# hintereinander; eine Grenze würde die Path-Unit für ALLE Sites stilllegen. Die Rate begrenzt
+# ExecStartPost (1 s je Lauf); ein nicht entfernbarer Marker landet in Quarantäne statt in
+# einer Schleife. Fällt die Path-Unit doch aus, holt sie wp-cache-purge-watchdog.timer zurück.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -30,5 +31,7 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# root braucht nur das Umgehen der Dateirechte (Cache gehört www-data, 0700/0600)
-CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+# root braucht nur das Umgehen der Dateirechte (Cache gehört www-data, 0700/0600) und
+# CAP_FOWNER, um Spool-Ordner des Site-Users zu normalisieren (chmod) und Marker in einem
+# Sticky-Ordner zu löschen
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER
