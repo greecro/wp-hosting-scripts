@@ -2179,11 +2179,18 @@ cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
  * Wechsel die Cache-Eintraege der Domain (alte Live-Seiten beim Einschalten).
  *
  * Eingeloggte User (Admin) sehen die Seite immer normal — geprueft von WordPress selbst
- * (is_user_logged_in auf init, also mit validiertem Auth-Cookie), nicht am Cookie-Namen:
- * ein beliebiges Cookie "wordpress_logged_in_x" liess vorher jeden durch (WHS-22).
- * wp-login.php, /wp-admin (inkl. admin-ajax.php) und die base-send-REST-Routen sind immer
- * erreichbar. Der nginx-Cache-Bypass fuer Login-Cookies bleibt: so landen auch gefaelschte
- * Cookies bei PHP und bekommen hier die Platzhalterseite.
+ * (is_user_logged_in, also mit validiertem Auth-Cookie), nie am Cookie-Namen (WHS-22).
+ * Durchlaesse (WHS-22, Review):
+ *  - wp-login.php und /wp-admin/* (inkl. admin-ajax.php) nach SCRIPT_NAME (dem PHP-Skript, das
+ *    nginx wirklich ausfuehrt), nicht nach REQUEST_URI; Anfragen mit ".." oder "%2e" bekommen
+ *    keinen Durchlass.
+ *  - base send (/basend/*) nur, wenn WordPress nach parse_request genau diese REST-Route
+ *    ausfuehren wuerde ($wp->query_vars['rest_route']). WordPress nimmt rest_route aus POST vor
+ *    GET vor Pfad — eine Pruefung am Pfad liess "/wp-json/basend/x?rest_route=/wp/v2/users"
+ *    oder einen POST-Body rest_route=… jede Route ohne Anmeldung ausfuehren.
+ *  - Jede andere REST-Anfrage bekommt 503 als JSON, alles uebrige die Platzhalterseite.
+ * Der nginx-Cache-Bypass fuer Login-Cookies bleibt: so landen auch gefaelschte Cookies bei
+ * PHP und bekommen hier die Platzhalterseite.
  */
 
 // CLI und Cron nie blockieren — sonst sind wp-cli-Wartungsskripte (update-wp,
@@ -2199,38 +2206,86 @@ if ( ! file_exists( $_wph_flag ) ) {
     return;
 }
 
-// Nur der Pfad zaehlt, nicht der Query-String: "/?x=wp-login.php" oeffnete vorher jede Seite.
-$_wph_path = (string) parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
+$_wph_uri    = (string) ( $_SERVER['REQUEST_URI'] ?? '' );
+$_wph_script = '/' . ltrim( str_replace( '\\', '/', (string) ( $_SERVER['SCRIPT_NAME'] ?? '' ) ), '/' );
+// Pfad-Tricks (Punkt-Segmente, kodierte Punkte) bekommen nie einen Durchlass
+$GLOBALS['_wph_clean'] = strpos( $_wph_uri, '..' ) === false && stripos( $_wph_uri, '%2e' ) === false
+    && strpos( $_wph_script, '..' ) === false;
 
-// wp-login.php immer durchlassen, /wp-admin ebenso (auch admin-ajax.php): WordPress leitet
-// Ausgeloggte dort selbst auf den Login um (sonst sahen sie unter /wp-admin nur die Platzhalterseite)
-if ( $_wph_path === '/wp-login.php' || preg_match( '#^/wp-admin(/|$)#', $_wph_path ) ) {
-    return;
+// Moegliche REST-Anfrage: Entscheidung erst nach parse_request (siehe unten)
+$_wph_rest_param = isset( $_GET['rest_route'] ) || isset( $_POST['rest_route'] );
+$_wph_rest_ish   = $_wph_rest_param || strpos( (string) parse_url( $_wph_uri, PHP_URL_PATH ), '/wp-json' ) === 0;
+
+// wp-login.php und /wp-admin/* (auch admin-ajax.php): WordPress leitet Ausgeloggte dort selbst
+// auf den Login um. Diese Skripte laufen ohne wp(), also ohne REST-Routing und Template.
+// Kein Durchlass bei Pfad-Tricks oder mitgeschicktem rest_route.
+$_wph_script_admin = $_wph_script === '/wp-login.php' || strpos( $_wph_script, '/wp-admin/' ) === 0;
+$_wph_script_ok    = $_wph_script_admin && $GLOBALS['_wph_clean'] && ! $_wph_rest_param;
+
+// 1) init: nach den Pluggables, vor allen Request-Handlern (wc-ajax, add-to-cart …)
+add_action( 'init', function () use ( $_wph_script_ok, $_wph_script_admin, $_wph_rest_ish ) {
+    if ( is_user_logged_in() || $_wph_script_ok ) {
+        return;
+    }
+    if ( $_wph_rest_ish ) {
+        if ( $_wph_script_admin ) {
+            _wph_maintenance_rest(); // rest_route an wp-admin/wp-login: nie
+        }
+        return; // Frontend: nach parse_request entscheiden
+    }
+    _wph_maintenance_render();
+}, 0 );
+
+// 2) parse_request: WordPress hat rest_route aus POST/GET/Pfad bestimmt. base send (signierte
+//    REST-Abfragen und Webhooks, Echtheit prueft das Plugin per HMAC, real 2026-10-18) kommt nur
+//    durch, wenn genau eine /basend/-Route ausgefuehrt wuerde und kein weiterer Query-Var
+//    (z. B. wc-api) einen anderen Handler davor ausloesen koennte.
+add_action( 'parse_request', function ( $wp ) {
+    if ( is_user_logged_in() ) {
+        return;
+    }
+    $route = (string) ( $wp->query_vars['rest_route'] ?? '' );
+    if ( $route === '' ) {
+        return; // kein REST: init oder template_redirect entscheiden
+    }
+    $others = array_filter( $wp->query_vars, function ( $v, $k ) {
+        return $k !== 'rest_route' && $v !== '' && $v !== null;
+    }, ARRAY_FILTER_USE_BOTH );
+    if ( $GLOBALS['_wph_clean'] && strpos( $route, '/basend/' ) === 0 && ! $others ) {
+        return;
+    }
+    _wph_maintenance_rest();
+}, PHP_INT_MIN );
+
+// 3) template_redirect: zurueckgestellte Anfragen, die doch kein REST waren (z. B. leeres rest_route)
+add_action( 'template_redirect', function () {
+    if ( ! is_user_logged_in() ) {
+        _wph_maintenance_render();
+    }
+}, PHP_INT_MIN );
+
+function _wph_nocache_headers() {
+    if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+        define( 'DONOTCACHEPAGE', true );
+    }
+    header( 'X-Accel-Expires: 0' );
+    header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 }
 
-// base send (Newsletter-Plugin): signierte REST-Abfragen und Webhook-Zustellungen muessen auch im
-// Wartungsmodus durch, sonst bekommt base send die Platzhalterseite statt JSON (real 2026-10-18,
-// examplecom). Die Echtheit prueft das Plugin selbst per HMAC, hier wird nichts geoeffnet.
-if ( strpos( $_wph_path, '/wp-json/basend/' ) === 0
-    || strpos( (string) ( $_GET['rest_route'] ?? '' ), '/basend/' ) === 0 ) {
-    return;
+function _wph_maintenance_rest() {
+    http_response_code( 503 );
+    header( 'Retry-After: 3600' );
+    header( 'Content-Type: application/json; charset=UTF-8' );
+    _wph_nocache_headers();
+    echo '{"code":"maintenance","message":"Wartungsmodus","data":{"status":503}}';
+    exit;
 }
 
-// Ab hier entscheidet WordPress: init laeuft nach dem Laden der Pluggables und vor REST-Routing
-// und Template, is_user_logged_in() prueft das Auth-Cookie kryptografisch (WHS-22).
-add_action( 'init', function () {
-if ( is_user_logged_in() ) {
-    return;
-}
-
+function _wph_maintenance_render() {
 http_response_code( 200 );
 header( 'Content-Type: text/html; charset=UTF-8' );
 // Nie cachen: nginx (X-Accel-Expires/Cache-Control), Browser/Proxies, Cache-Plugins (WPHO-201)
-if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-    define( 'DONOTCACHEPAGE', true );
-}
-header( 'X-Accel-Expires: 0' );
-header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+_wph_nocache_headers();
 
 $_wph_host = htmlspecialchars( $_SERVER['HTTP_HOST'] ?? '', ENT_QUOTES, 'UTF-8' );
 
@@ -2300,7 +2355,7 @@ HTML;
 </html>
 <?php
 die();
-}, 0 );
+}
 MUPLUGIN
 log "Must-Use Plugin: Maintenance Mode erstellt"
 
