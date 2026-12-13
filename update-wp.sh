@@ -235,18 +235,12 @@ fi
 systemctl reload php8.3-fpm
 log "OPcache geleert (PHP-FPM neu geladen)"
 
-# ── Webhook-Benachrichtigung ──────────────────────────────────────────────
-WEBHOOK_URL="${WEBHOOK_URL:-}"
-[[ -f /etc/wp-hosting/config ]] && source /etc/wp-hosting/config 2>/dev/null || true
-
-if [[ -n "${WEBHOOK_URL:-}" ]]; then
-    MSG="${#UPDATED[@]} Site(s) aktualisiert"
-    [[ ${#FAILED[@]} -gt 0 ]] && MSG="${MSG}, ${#FAILED[@]} Fehler: ${FAILED[*]}"
-    STATUS=$( [[ ${#FAILED[@]} -eq 0 ]] && echo "up" || echo "down" )
-    curl -fsS -G \
-        --data-urlencode "msg=${MSG}" \
-        "${WEBHOOK_URL}?status=${STATUS}" \
-        -o /dev/null 2>/dev/null && log "Webhook-Benachrichtigung gesendet" || warn "Webhook fehlgeschlagen"
+# ── Slack-Alarm bei Fehlern (notify() aus setup-web.sh, WHS-27) ────────────
+# Der frühere Kuma-Webhook (WEBHOOK_URL) steht in keiner aktuellen Config mehr.
+[[ -r /usr/local/lib/wp-hosting-notify.sh ]] && . /usr/local/lib/wp-hosting-notify.sh
+if [[ ${#FAILED[@]} -gt 0 ]] && command -v notify >/dev/null 2>&1; then
+    notify "WordPress-Update mit Fehlern" "${#UPDATED[@]} Site(s) aktualisiert, ${#FAILED[@]} Fehler: ${FAILED[*]}"
+    info "Slack-Alarm abgesetzt (sofern Webhook hinterlegt)"
 fi
 
 # ── Zusammenfassung ───────────────────────────────────────────────────────

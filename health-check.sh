@@ -246,15 +246,13 @@ fi
 
 echo ""
 
-# Webhook nur senden wenn es Probleme gibt (oder --force Flag gesetzt)
+# Slack-Alarm (notify() aus setup-web.sh, WHS-27) nur bei Problemen oder mit --notify.
+# Der frühere Kuma-Webhook (WEBHOOK_URL) steht in keiner aktuellen Config mehr.
 FORCE_WEBHOOK="${1:-}"
-if [[ -n "${WEBHOOK_URL:-}" ]] && \
-   [[ "$WEBHOOK_STATUS" == "down" || "$FORCE_WEBHOOK" == "--notify" ]]; then
-    curl -fsS -G \
-        --data-urlencode "msg=${WEBHOOK_MSG}" \
-        "${WEBHOOK_URL}?status=${WEBHOOK_STATUS}" \
-        -o /dev/null 2>/dev/null && \
-        log "Webhook-Alert gesendet" || warn "Webhook fehlgeschlagen"
+[[ -r /usr/local/lib/wp-hosting-notify.sh ]] && . /usr/local/lib/wp-hosting-notify.sh
+if [[ "$WEBHOOK_STATUS" == "down" || "$FORCE_WEBHOOK" == "--notify" ]] && command -v notify >/dev/null 2>&1; then
+    notify "Health-Check: ${WEBHOOK_STATUS}" "${WEBHOOK_MSG}"
+    info "Slack-Alarm abgesetzt (sofern Webhook hinterlegt)"
     echo ""
 fi
 

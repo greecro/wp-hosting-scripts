@@ -114,15 +114,12 @@ for DOMAIN in "${SITES_TO_ROTATE[@]}"; do
     fi
 done
 
-# ── Webhook-Benachrichtigung ──────────────────────────────────────────────
-if [[ -n "${WEBHOOK_URL:-}" ]]; then
-    MSG="${#ROTATED[@]} Site(s): Security Keys rotiert"
-    [[ ${#FAILED[@]} -gt 0 ]] && MSG="${MSG}, ${#FAILED[@]} Fehler: ${FAILED[*]}"
-    STATUS=$( [[ ${#FAILED[@]} -eq 0 ]] && echo "up" || echo "down" )
-    curl -fsS -G \
-        --data-urlencode "msg=${MSG}" \
-        "${WEBHOOK_URL}?status=${STATUS}" \
-        -o /dev/null 2>/dev/null && log "Webhook-Benachrichtigung gesendet" || warn "Webhook fehlgeschlagen"
+# ── Slack-Alarm bei Fehlern (notify() aus setup-web.sh, WHS-27) ────────────
+# Der frühere Kuma-Webhook (WEBHOOK_URL) steht in keiner aktuellen Config mehr.
+[[ -r /usr/local/lib/wp-hosting-notify.sh ]] && . /usr/local/lib/wp-hosting-notify.sh
+if [[ ${#FAILED[@]} -gt 0 ]] && command -v notify >/dev/null 2>&1; then
+    notify "Key-Rotation mit Fehlern" "${#ROTATED[@]} Site(s) rotiert, ${#FAILED[@]} Fehler: ${FAILED[*]}"
+    info "Slack-Alarm abgesetzt (sofern Webhook hinterlegt)"
 fi
 
 # ── Zusammenfassung ───────────────────────────────────────────────────────
@@ -195,7 +192,7 @@ wp_as() {  # wp_as <site_path> <wp-args…>
         wp --path="$p" --no-color "$@"
 }
 
-ROTATED=0; FAILED=0
+ROTATED=0; FAILED=0; FAILED_SITES=""
 SITES_DIR="/etc/wp-hosting/sites"
 
 for f in "${SITES_DIR}"/*.txt; do
@@ -209,19 +206,14 @@ for f in "${SITES_DIR}"/*.txt; do
             while IFS= read -r _u; do wp_as "$SITE_PATH" user session destroy "$_u" --all </dev/null &>/dev/null; done || true
         ROTATED=$((ROTATED + 1))
     else
-        FAILED=$((FAILED + 1))
+        FAILED=$((FAILED + 1)); FAILED_SITES="${FAILED_SITES} ${DOMAIN}"
     fi
 done
 
-# Webhook
-if [[ -n "${WEBHOOK_URL:-}" ]]; then
-    MSG="${ROTATED} Site(s): Security Keys rotiert (auto)"
-    [[ $FAILED -gt 0 ]] && MSG="${MSG}, ${FAILED} Fehler"
-    STATUS=$( [[ $FAILED -eq 0 ]] && echo "up" || echo "down" )
-    curl -fsS -G \
-        --data-urlencode "msg=${MSG}" \
-        "${WEBHOOK_URL}?status=${STATUS}" \
-        -o /dev/null 2>/dev/null || true
+# Slack-Alarm bei Fehlern (notify(), WHS-27); ohne Webhook-Datei ein No-Op
+[[ -r /usr/local/lib/wp-hosting-notify.sh ]] && . /usr/local/lib/wp-hosting-notify.sh
+if [[ $FAILED -gt 0 ]] && command -v notify >/dev/null 2>&1; then
+    notify "Key-Rotation (auto) mit Fehlern" "${ROTATED} rotiert, ${FAILED} Fehler:${FAILED_SITES}"
 fi
 
 logger "wp-rotate-keys: ${ROTATED} rotiert, ${FAILED} Fehler"

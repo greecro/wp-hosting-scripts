@@ -309,6 +309,8 @@ sudo bash maintenance.sh
 | 🔴 Backup fehlgeschlagen | Datei-Backup (Web-VM) oder MariaDB-Dump (DB-VM) inkl. Remote-Sync | Slack (täglich nach dem Lauf) |
 | 🔴 Backup defekt | tar-Integrität oder age-Decrypt fehlgeschlagen | Slack (sonntags 04:00) |
 | 🔴 DB-Cleanup mit Fehlern | `db-cleanup.sh --notify` | Slack (sonntags 05:00) |
+| 🔴 Key-Rotation / Update mit Fehlern | `rotate-keys.sh`, `rotate-keys-auto.sh` (Cron), `update-wp.sh` | Slack (je Lauf mit Fehler) |
+| 🔴 Health-Check | `health-check.sh` findet Probleme (mit `--notify` auch ohne) | Slack (je Lauf) |
 | fail2ban | wp-login Brute-Force, xmlrpc, PHP in Uploads | IP-Ban (1h–24h) |
 
 Disk- und SSL-Alerts nutzen state-tracking — kein Spam, nur bei Zustandsänderung; Backup- und Cleanup-Alerts kommen je fehlgeschlagenem Lauf.
