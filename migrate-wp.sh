@@ -62,15 +62,20 @@ case "$method_choice" in
         read -rp "Alter Domain-Name auf dem Quell-Server: " SRC_DOMAIN
         [[ -z "$SRC_DOMAIN" ]] && err "Alte Domain darf nicht leer sein."
 
+        # Host-Key: unbekannter Host wird einmal gemerkt (accept-new), ein GEÄNDERTER Key
+        # bricht ab — sonst ginge danach das Quell-DB-Passwort an einen fremden Host.
+        ssh -o StrictHostKeyChecking=accept-new "$SRC_SSH" true </dev/null \
+            || err "SSH zu ${SRC_SSH} fehlgeschlagen (Login-Key oder Host-Key geändert? Bei Neubau des Quell-Servers: ssh-keygen -R <host>)."
+
         # DB-Zugangsdaten aus wp-config.php lesen
         info "Lese Datenbank-Zugangsdaten vom Quell-Server..."
-        SRC_DB_NAME=$(ssh -o StrictHostKeyChecking=no "$SRC_SSH" \
+        SRC_DB_NAME=$(ssh -o StrictHostKeyChecking=accept-new "$SRC_SSH" \
             "grep DB_NAME ${SRC_PATH}/wp-config.php | grep -o \"'[^']*'\" | tail -1 | tr -d \"'\"" 2>/dev/null || echo "")
-        SRC_DB_USER=$(ssh -o StrictHostKeyChecking=no "$SRC_SSH" \
+        SRC_DB_USER=$(ssh -o StrictHostKeyChecking=accept-new "$SRC_SSH" \
             "grep DB_USER ${SRC_PATH}/wp-config.php | grep -o \"'[^']*'\" | tail -1 | tr -d \"'\"" 2>/dev/null || echo "")
-        SRC_DB_PASS=$(ssh -o StrictHostKeyChecking=no "$SRC_SSH" \
+        SRC_DB_PASS=$(ssh -o StrictHostKeyChecking=accept-new "$SRC_SSH" \
             "grep DB_PASSWORD ${SRC_PATH}/wp-config.php | grep -o \"'[^']*'\" | tail -1 | tr -d \"'\"" 2>/dev/null || echo "")
-        SRC_DB_HOST=$(ssh -o StrictHostKeyChecking=no "$SRC_SSH" \
+        SRC_DB_HOST=$(ssh -o StrictHostKeyChecking=accept-new "$SRC_SSH" \
             "grep DB_HOST ${SRC_PATH}/wp-config.php | grep -o \"'[^']*'\" | tail -1 | tr -d \"'\"" 2>/dev/null || echo "localhost")
 
         if [[ -z "$SRC_DB_NAME" ]]; then
@@ -95,7 +100,7 @@ case "$method_choice" in
         info "Dateien werden übertragen (rsync)..."
         mkdir -p "$SITE_PATH"
         rsync -az --progress \
-            -e "ssh -o StrictHostKeyChecking=no" \
+            -e "ssh -o StrictHostKeyChecking=accept-new" \
             "${SRC_SSH}:${SRC_PATH}/" \
             "${SITE_PATH}/"
         log "Dateien übertragen"
@@ -107,7 +112,7 @@ case "$method_choice" in
         # stünde es in der argv von ssh UND der Remote-Shell (ps auf beiden Seiten).
         # gzip lokal: so ist der ssh-Exit der von mysqldump und pipefail greift (remote gäbe
         # gzip auch bei gescheitertem Dump Exit 0 → leere DB mit „importiert").
-        printf '%s\n' "$SRC_DB_PASS" | ssh -C -o StrictHostKeyChecking=no "$SRC_SSH" \
+        printf '%s\n' "$SRC_DB_PASS" | ssh -C -o StrictHostKeyChecking=accept-new "$SRC_SSH" \
             "IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysqldump -h '${SRC_DB_HOST}' -u '${SRC_DB_USER}' \
             --single-transaction --quick '${SRC_DB_NAME}'" | gzip > "$TMP_SQL"
 
