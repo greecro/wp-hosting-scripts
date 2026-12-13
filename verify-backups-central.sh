@@ -21,6 +21,8 @@
 # Exit: 0 = alles OK, 1 = mindestens eine Prüfung fehlgeschlagen, 2 = Aufruf/Voraussetzung.
 # --notify: bei Exit 1 Zusammenfassung an Slack, Webhook aus SLACK_WEBHOOK_URL (nie ausgegeben).
 #
+# Ops-Host ohne 1Password: AGE_KEY_FILE=<600-Datei> statt op, SSH_IDENTITY=<ssh-key> (README).
+#
 # Voraussetzung: `op` ist authentifiziert (OP_SERVICE_ACCOUNT_TOKEN gesetzt
 # oder Desktop-Integration entsperrt), age, ssh-Key für SSH_USER auf den VMs.
 
@@ -56,7 +58,16 @@ if $NOTIFY && [[ ! "${SLACK_WEBHOOK_URL:-}" =~ ^https://hooks\.slack\.com/ ]]; t
     err "--notify braucht SLACK_WEBHOOK_URL (https://hooks.slack.com/…)"; exit 2
 fi
 
-command -v op   >/dev/null || { err "'op' nicht gefunden."; exit 2; }
+AGE_KEY_FILE="${AGE_KEY_FILE:-}"
+SSH_IDENTITY="${SSH_IDENTITY:-}"
+if [[ -n "$AGE_KEY_FILE" ]]; then
+    [[ -f "$AGE_KEY_FILE" && -r "$AGE_KEY_FILE" ]] || { err "AGE_KEY_FILE nicht lesbar: $AGE_KEY_FILE"; exit 2; }
+    perm=$(stat -c %a "$AGE_KEY_FILE" 2>/dev/null || stat -f %Lp "$AGE_KEY_FILE")
+    [[ "$perm" =~ ^[0-7]00$ ]] || { err "AGE_KEY_FILE muss 600 oder 400 sein (ist $perm)"; exit 2; }
+else
+    command -v op >/dev/null || { err "'op' nicht gefunden (oder AGE_KEY_FILE setzen)."; exit 2; }
+fi
+[[ -z "$SSH_IDENTITY" || -r "$SSH_IDENTITY" ]] || { err "SSH_IDENTITY nicht lesbar: $SSH_IDENTITY"; exit 2; }
 command -v age  >/dev/null || { err "'age' nicht gefunden (brew install age)."; exit 2; }
 if $NOTIFY && ! { command -v jq >/dev/null && command -v curl >/dev/null; }; then err "--notify braucht jq und curl"; exit 2; fi
 
@@ -65,14 +76,21 @@ TMP=$(mktemp -d)
 # überschreibt der letzte Aufräum-Befehl den eigentlich beabsichtigten Exit-Code.
 trap 'code=$?; rm -P "$TMP/key.txt" "$TMP/curl.cfg" 2>/dev/null || true; rm -rf "$TMP"; exit $code' EXIT
 
-info "Hole privaten age-Key aus 1Password (keys/wp-hosting age Stack-Key)…"
-(umask 077; op read "op://keys/wp-hosting age Stack-Key/private_key" > "$TMP/key.txt" 2>"$TMP/op-err.txt") || true
-if [[ ! -s "$TMP/key.txt" ]]; then
-    err "Key konnte nicht geholt werden:"; cat "$TMP/op-err.txt" >&2
-    exit 2
+if [[ -n "$AGE_KEY_FILE" ]]; then
+    # Ops-Host ohne 1Password: Key-Datei (600, root) bleibt liegen, wird nur gelesen
+    KEYF="$AGE_KEY_FILE"
+    log "Key aus AGE_KEY_FILE"
+else
+    info "Hole privaten age-Key aus 1Password (keys/wp-hosting age Stack-Key)…"
+    (umask 077; op read "op://keys/wp-hosting age Stack-Key/private_key" > "$TMP/key.txt" 2>"$TMP/op-err.txt") || true
+    if [[ ! -s "$TMP/key.txt" ]]; then
+        err "Key konnte nicht geholt werden:"; cat "$TMP/op-err.txt" >&2
+        exit 2
+    fi
+    chmod 600 "$TMP/key.txt"
+    KEYF="$TMP/key.txt"
+    log "Key geholt (bleibt nur im Tempdir, wird am Ende sicher entfernt)"
 fi
-chmod 600 "$TMP/key.txt"
-log "Key geholt (bleibt nur im Tempdir, wird am Ende sicher entfernt)"
 
 OK=0
 FAILED=0
@@ -80,6 +98,7 @@ FAILED_ITEMS=()
 fail() { FAILED_ITEMS+=("$1"); FAILED=$((FAILED+1)); }
 
 SSH_OPTS=(-o ConnectTimeout=10 -o BatchMode=yes)
+[[ -n "$SSH_IDENTITY" ]] && SSH_OPTS+=(-i "$SSH_IDENTITY" -o IdentitiesOnly=yes)
 # Befehl wird bewusst lokal zusammengesetzt (Pfade/Namen vorher per Regex geprüft)
 # shellcheck disable=SC2029
 remote() { ssh "${SSH_OPTS[@]}" "${SSH_USER}@$1" "$2"; }
@@ -97,7 +116,7 @@ fetch() {
 check_files() {
     local vm="$1" name="$2" f="$TMP/$2"
     fetch "$vm" "/var/backups/wp-files/$name" "$f" || { fail "${vm}:${name} (Holen fehlgeschlagen)"; return; }
-    if age -d -i "$TMP/key.txt" "$f" 2>/dev/null | tar -tzf - >/dev/null 2>&1; then
+    if age -d -i "$KEYF" "$f" 2>/dev/null | tar -tzf - >/dev/null 2>&1; then
         log "${vm}:${name}"; OK=$((OK+1))
     else
         fail "${vm}:${name} (Entschlüsselung/tar)"
@@ -108,12 +127,12 @@ check_files() {
 check_db() {
     local vm="$1" name="$2" f="$TMP/$2" sql_head sql_tail
     fetch "$vm" "/var/backups/mysql/$name" "$f" || { fail "${vm}:${name} (Holen fehlgeschlagen)"; return; }
-    if ! age -d -i "$TMP/key.txt" "$f" 2>/dev/null | gzip -t 2>/dev/null; then
+    if ! age -d -i "$KEYF" "$f" 2>/dev/null | gzip -t 2>/dev/null; then
         fail "${vm}:${name} (Entschlüsselung/gzip)"; rm -f "$f"; return
     fi
     # head beendet die Pipe früh (SIGPIPE) — deshalb || true; gewertet wird nur der Inhalt
-    sql_head=$(age -d -i "$TMP/key.txt" "$f" 2>/dev/null | gzip -dc 2>/dev/null | head -c 4096 | tr -d '\0') || true
-    sql_tail=$(age -d -i "$TMP/key.txt" "$f" 2>/dev/null | gzip -dc 2>/dev/null | tail -c 512 | tr -d '\0') || true
+    sql_head=$(age -d -i "$KEYF" "$f" 2>/dev/null | gzip -dc 2>/dev/null | head -c 4096 | tr -d '\0') || true
+    sql_tail=$(age -d -i "$KEYF" "$f" 2>/dev/null | gzip -dc 2>/dev/null | tail -c 512 | tr -d '\0') || true
     if ! grep -qE '^(CREATE|INSERT|--|/\*)' <<<"$sql_head"; then
         fail "${vm}:${name} (kein SQL am Anfang)"
     elif ! grep -q -- '-- Dump completed' <<<"$sql_tail"; then

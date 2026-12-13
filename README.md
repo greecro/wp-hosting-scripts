@@ -439,6 +439,40 @@ exec /pfad/zu/verify-backups-central.sh <web-vm-ip> --db-vm <db-vm-ip> --notify
 
 Der ssh-Key für `SSH_USER` muss ohne Passphrase-Abfrage nutzbar sein (`BatchMode=yes`).
 
+Auf einem Linux-Ops-Host ohne `op` (z. B. per systemd-Timer):
+
+| Variable | Zweck |
+|----------|-------|
+| `AGE_KEY_FILE` | privater age-Schlüssel als Datei (root, `600`); ersetzt `op`, die Datei wird nur gelesen |
+| `SSH_IDENTITY` | ssh-Key-Datei für `SSH_USER` (setzt `-i … -o IdentitiesOnly=yes`) |
+
+```bash
+#!/bin/bash
+# /usr/local/sbin/wp-verify-backups-run.sh — healthchecks start + Exitcode,
+# Ping-URL per stdin an curl (nie in argv)
+set -u
+set -a; . /etc/wp-verify-backups/env; set +a   # AGE_KEY_FILE, SSH_IDENTITY, HC_URL, VMS, DB_VM (600)
+hc() { printf 'url = "%s/%s"\n' "$HC_URL" "$1" | curl -fsS -m 10 -o /dev/null -K - || true; }
+hc start
+# shellcheck disable=SC2086
+/usr/local/sbin/verify-backups-central.sh $VMS --db-vm "$DB_VM"; rc=$?
+hc "$rc"; exit "$rc"
+```
+
+```ini
+# /etc/systemd/system/wp-verify-backups.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wp-verify-backups-run.sh
+
+# /etc/systemd/system/wp-verify-backups.timer
+[Timer]
+OnCalendar=Sun *-*-* 06:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
 ### Pre-Update-Snapshots
 - Vor jedem WordPress-Update wird automatisch ein Schnell-Snapshot (Files + DB) angelegt
 - Speicherort: `/var/backups/wp-pre-update/<domain>_<timestamp>.{tar.gz,sql.gz}`
