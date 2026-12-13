@@ -48,9 +48,17 @@ CRED_FILE="${SITES_DIR}/${DOMAIN}.txt"
 # Daten aus Credentials-Datei lesen
 DB_NAME=$(grep "^DB-Name:" "$CRED_FILE" | awk '{print $2}')
 DB_USER=$(grep "^DB-User:" "$CRED_FILE" | awk '{print $2}')
-# Muss identisch zu install-wp.sh gebildet werden (deterministisch), damit der richtige System-User getroffen wird
+# Ableitung wie in install-wp.sh — gebraucht für Filebrowser-User und alten Cron-Dateinamen
 DOMAIN_SAFE="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-12)_$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sha256sum | cut -c1-8)"
-SYSTEM_USER="wp_${DOMAIN_SAFE}"
+# System-User autoritativ aus der Cred-Datei (wie maintenance.sh, WHS-28): geklonte und migrierte
+# Sites oder ältere Namensschemata weichen von der Ableitung ab — dann träfe userdel den falschen
+# bzw. keinen User. Die Ableitung bleibt nur Notnagel.
+SYSTEM_USER=$(sed -nE 's/^System-User:[[:space:]]*//p' "$CRED_FILE" | sed -n '1p')
+if [[ -z "$SYSTEM_USER" ]]; then
+    SYSTEM_USER="wp_${DOMAIN_SAFE}"
+    warn "System-User nicht in ${CRED_FILE} — abgeleitet: ${SYSTEM_USER}"
+fi
+[[ "$SYSTEM_USER" =~ ^wp_[a-z0-9_]+$ ]] || err "System-User '${SYSTEM_USER}' hat nicht die Form wp_… — abgebrochen."
 SITE_PATH="/var/www/${DOMAIN}"
 MEDIA_DIR="/etc/wp-hosting/media/${DOMAIN}"   # Logo/Favicon-Sync (sync-media.sh)
 
@@ -104,7 +112,8 @@ log "Site-Verzeichnis entfernt: ${SITE_PATH}"
 
 # ── Filebrowser User entfernen ────────────────────────────────────────────
 FB_DB="/etc/filebrowser/database.db"
-FB_USER="${DOMAIN_SAFE:0:32}"
+FB_USER=$(sed -nE 's/^FB-User:[[:space:]]*//p' "$CRED_FILE" | sed -n '1p')   # Cred-Datei zuerst (WHS-28)
+[[ -n "$FB_USER" ]] || FB_USER="${DOMAIN_SAFE:0:32}"
 if [[ -f "$FB_DB" ]] && command -v filebrowser &>/dev/null; then
     # Der laufende Dienst haelt die Bolt-DB exklusiv — ohne Stopp scheitert das Entfernen
     # mit "Error: timeout" und der User bliebe als Leiche mit Zugriff zurueck.
