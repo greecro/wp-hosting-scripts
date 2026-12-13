@@ -157,7 +157,7 @@ curl -fsSLO https://raw.githubusercontent.com/greecro/wp-hosting-scripts/main/se
 sudo bash setup-web.sh
 ```
 
-Fragt nach: VM-Typ, DB-VM-IP, DB-Zugangsdaten, Admin-E-Mail, Reverse-Proxy-IP (Caddy, Config-Key `NPM_IP`), Webhook-URL, SEOpress-Key, Remote-Backup-Ziel.
+Fragt nach: VM-Typ, DB-VM-IP, DB-Zugangsdaten, Admin-E-Mail, Reverse-Proxy-IP (Caddy, Config-Key `NPM_IP`), Slack-Incoming-Webhook-URL (optional), SEOpress-Key, Remote-Backup-Ziel.
 
 > **Reproduzierbar/non-interaktiv:** `setup-web.conf.example` kopieren, ausfüllen, dann
 > `sudo bash setup-web.sh --config setup-web.conf`. Alle gesetzten Werte werden nicht
@@ -301,16 +301,20 @@ sudo bash maintenance.sh
 
 | Alert | Trigger | Kanal |
 |---|---|---|
-| 🟡 Disk Warnung | Partition > 80% belegt | Webhook (stündlich) |
-| 🔴 Disk Kritisch | Partition > 90% belegt | Webhook (stündlich) |
-| 🟢 Disk OK | Partition wieder < 80% | Webhook (Recovery) |
-| 🔴 SSL Fehler | Zertifikat läuft in < 2 Tagen ab (Erneuerung fehlgeschlagen) | Webhook (alle 6h) |
-| 🟢 SSL OK | Zertifikat nach Fehler erfolgreich erneuert | Webhook (Recovery) |
-| 🔴 Backup defekt | tar-Integrität oder age-Decrypt fehlgeschlagen | Webhook (sonntags 04:00) |
+| 🟡 Disk Warnung | Partition > 80% belegt (Web- und DB-VM) | Slack (stündlich geprüft) |
+| 🔴 Disk Kritisch | Partition > 90% belegt (Web- und DB-VM) | Slack (stündlich geprüft) |
+| 🟢 Disk OK | Partition wieder < 80% | Slack (Recovery) |
+| 🔴 SSL Fehler | Zertifikat läuft in < 2 Tagen ab (Erneuerung fehlgeschlagen) | Slack (alle 6h geprüft) |
+| 🟢 SSL OK | Zertifikat nach Fehler erfolgreich erneuert | Slack (Recovery) |
+| 🔴 Backup fehlgeschlagen | Datei-Backup (Web-VM) oder MariaDB-Dump (DB-VM) inkl. Remote-Sync | Slack (täglich nach dem Lauf) |
+| 🔴 Backup defekt | tar-Integrität oder age-Decrypt fehlgeschlagen | Slack (sonntags 04:00) |
+| 🔴 DB-Cleanup mit Fehlern | `db-cleanup.sh --notify` | Slack (sonntags 05:00) |
 | fail2ban | wp-login Brute-Force, xmlrpc, PHP in Uploads | IP-Ban (1h–24h) |
 
-Alle Alerts nutzen state-tracking — kein Spam, nur bei Zustandsänderung.
-Webhook-Format: **Uptime Kuma Push Monitor** (`GET ?status=up|down&msg=…`).
+Disk- und SSL-Alerts nutzen state-tracking — kein Spam, nur bei Zustandsänderung; Backup- und Cleanup-Alerts kommen je fehlgeschlagenem Lauf.
+Kanal: **Slack Incoming Webhook** (`notify()` aus `/usr/local/lib/wp-hosting-notify.sh`, POST JSON `{text}`).
+Die URL kommt aus `SLACK_WEBHOOK_URL` (Setup-Abfrage bzw. `*.conf`) und liegt danach in
+`/etc/wp-hosting/slack-webhook.txt` (600). Ohne URL ist `notify()` ein No-Op, die Alerts bleiben lokal im Log.
 
 ---
 
@@ -394,7 +398,7 @@ Bestehende Sites müssen danach manuell mit `wp plugin install ... --force` aktu
 
 ### Backup-Verifikation
 - Wöchentlich (Sonntag 04:00): `backup-verify.sh` prüft tar-Integrität, age-Entschlüsselbarkeit und SQL-Inhalt
-- Webhook-Alert bei beschädigten Backups
+- Slack-Alert bei beschädigten Backups
 - Alle Backup-Crons mit `flock` geschützt (kein paralleler Lauf bei langlaufenden Backups)
 
 ### Pre-Update-Snapshots
@@ -409,7 +413,8 @@ Bestehende Sites müssen danach manuell mit `wp plugin install ... --force` aktu
 
 | Datei | Inhalt |
 |---|---|
-| `/etc/wp-hosting/config` | VM-Typ, DB-Zugangsdaten, Webhook-URL, SEOpress-Key (Web-VM) |
+| `/etc/wp-hosting/config` | VM-Typ, DB-Zugangsdaten, SEOpress-Key (Web-VM) |
+| `/etc/wp-hosting/slack-webhook.txt` | Slack Incoming Webhook für Alerts (Web- und DB-VM, optional) |
 | `/etc/wp-hosting/db-credentials.txt` | DB-Admin-Zugangsdaten (DB-VM) |
 | `/etc/wp-hosting/db-backup.conf` | rclone-Remote-Ziel — geteilt von Auto-Cron + `db-backup.sh` (DB-VM) |
 | `/etc/wp-hosting/sites/<domain>.txt` | WP-Admin, DB, Filebrowser, SFTP pro Site |
@@ -473,7 +478,7 @@ sudo bash maintenance.sh
 - Caddy (SSL-Terminierung)
 - Cloudflare (empfohlen, für Real-IP-Header)
 - VMs können sich gegenseitig per IP erreichen
-- Für Webhooks: Uptime Kuma Push Monitor URL (`https://…/api/push/<key>`)
+- Für Alerts (optional): Slack Incoming Webhook URL (`https://hooks.slack.com/services/…`)
 
 ---
 
