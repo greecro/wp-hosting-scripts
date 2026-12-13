@@ -529,7 +529,9 @@ exit "\${ERRORS}"
 BEOF
 chmod +x /usr/local/bin/mysql-backup.sh
 # flock verhindert parallele Läufe bei langlaufenden Dumps
-echo "0 2 * * * root /usr/bin/flock -n /var/lock/mysql-backup.lock /usr/local/bin/mysql-backup.sh" > /etc/cron.d/mysql-backup
+# healthchecks-Wrapper (Ping-URL in /etc/wp-hosting/hc-*.url, 600; ohne Datei läuft der Job ungemeldet)
+[[ -f "$(dirname "$0")/hc-run.sh" ]] && install -m 755 "$(dirname "$0")/hc-run.sh" /usr/local/bin/hc-run.sh
+echo "0 2 * * * root /usr/local/bin/hc-run.sh /etc/wp-hosting/hc-mysql-backup.url /usr/bin/flock -n /var/lock/mysql-backup.lock /usr/local/bin/mysql-backup.sh" > /etc/cron.d/mysql-backup
 log "MariaDB Backup-Cron konfiguriert (täglich 02:00, flock-protected → /var/backups/mysql, 7 Tage)"
 
 # ── Slack-Alerts (notify-Helper) + Disk Space Alert Script ─────────────────

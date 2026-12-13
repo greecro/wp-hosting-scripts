@@ -1137,7 +1137,9 @@ BACKUPEOF
 
 chmod +x /usr/local/bin/wp-backup-files.sh
 # flock verhindert parallele Läufe wenn ein Backup länger als 24h dauert
-echo "0 2 * * * root /usr/bin/flock -n /var/lock/wp-backup-files.lock /usr/local/bin/wp-backup-files.sh" > /etc/cron.d/wp-backup-files
+# healthchecks-Wrapper (Ping-URL in /etc/wp-hosting/hc-*.url, 600; ohne Datei läuft der Job ungemeldet)
+[[ -f "$(dirname "$0")/hc-run.sh" ]] && install -m 755 "$(dirname "$0")/hc-run.sh" /usr/local/bin/hc-run.sh
+echo "0 2 * * * root /usr/local/bin/hc-run.sh /etc/wp-hosting/hc-wp-backup-files.url /usr/bin/flock -n /var/lock/wp-backup-files.lock /usr/local/bin/wp-backup-files.sh" > /etc/cron.d/wp-backup-files
 log "Datei-Backup eingerichtet (täglich 02:00, flock-protected → ${BACKUP_LOCAL})"
 
 # Wöchentliche Backup-Verifikation (Sonntag 04:00)
@@ -1148,7 +1150,7 @@ if [[ -f /usr/local/bin/backup-verify.sh ]] || [[ -f "$(dirname "$0")/backup-ver
         cp "$SRC_VERIFY" /usr/local/bin/backup-verify.sh
         chmod +x /usr/local/bin/backup-verify.sh
     fi
-    echo "0 4 * * 0 root /usr/local/bin/backup-verify.sh --quiet --notify" > /etc/cron.d/backup-verify
+    echo "0 4 * * 0 root /usr/local/bin/hc-run.sh /etc/wp-hosting/hc-backup-verify.url /usr/local/bin/backup-verify.sh --quiet --notify" > /etc/cron.d/backup-verify
     log "Backup-Verifikation eingerichtet (sonntags 04:00, Webhook bei Fehler)"
 fi
 
