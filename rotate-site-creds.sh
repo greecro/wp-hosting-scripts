@@ -12,6 +12,9 @@
 # Gibt nie einen Wert aus, nur Status und gekuerzte SHA256 der Werte.
 set +x; set -euo pipefail
 DOMAIN="${1:?domain}"; DRY="${2:-}"
+# Wie delete-wp.sh: aus der Domain wird der Pfad der Site-Datei gebildet — keine Schrägstriche, kein ".."
+[[ "$DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*$ && "$DOMAIN" != *..* ]] || { echo "FAIL: ungueltige Domain"; exit 1; }
+[[ -z "$DRY" || "$DRY" == "--dry-run" ]] || { echo "FAIL: unbekanntes Argument (nur --dry-run)"; exit 1; }
 F="/etc/wp-hosting/sites/${DOMAIN}.txt"
 [ -r "$F" ] || { echo "FAIL: $F fehlt"; exit 1; }
 IFS= read -r NEW_ADMIN || true; IFS= read -r NEW_DB || true; IFS= read -r NEW_FB || true; IFS= read -r NEW_SFTP || true
