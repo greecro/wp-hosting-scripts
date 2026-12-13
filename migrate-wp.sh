@@ -440,7 +440,12 @@ foreach (array_keys($_COOKIE) as $_k) { if (strpos($_k, 'wordpress_logged_in_') 
 http_response_code(503);
 header('Retry-After: 3600');
 header('Content-Type: text/html; charset=UTF-8');
+// Nie cachen (nginx, Proxies, Cache-Plugins) (WPHO-201)
+if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+header('X-Accel-Expires: 0');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 echo '<!doctype html><meta charset="utf-8"><title>Wartung</title><h1>Wartungsarbeiten</h1><p>Diese Seite ist kurzzeitig nicht verfügbar. Bitte in Kürze erneut versuchen.</p>';
+exit;
 MUPLUGIN
 chown "${SYSTEM_USER}:${SYSTEM_USER}" "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php"
 

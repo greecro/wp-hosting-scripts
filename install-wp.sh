@@ -2156,11 +2156,12 @@ cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
  * Aktivieren:   touch wp-content/.maintenance-active
  * Deaktivieren: rm wp-content/.maintenance-active
  *
- * Liefert bewusst HTTP 200 (nicht 503): (a) dajaup/66uptime werten 503 als "down";
- * (b) FastCGI-Cache cacht nur 200er (siehe maintenance.sh),
- * 503 blieb also ungecacht und war deshalb hier unproblematisch — das gilt jetzt
- * andersrum: maintenance.sh purged den Cache bereits bei JEDEM Wechsel (live wie
- * maintenance), das deckt auch diesen 200er ab.
+ * Liefert bewusst HTTP 200 (nicht 503): Uptime-Monitore werten 503 als "down".
+ * Der nginx-FastCGI-Cache cacht 200er; die Platzhalterseite darf dort trotzdem nie
+ * landen, sonst sehen Besucher sie nach dem Freischalten weiter (WPHO-201). Deshalb
+ * X-Accel-Expires: 0 (nginx cacht dann nie) plus Cache-Control: no-store und
+ * DONOTCACHEPAGE fuer Cache-Plugins. maintenance.sh leert zusaetzlich bei jedem
+ * Wechsel die Cache-Eintraege der Domain (alte Live-Seiten beim Einschalten).
  *
  * Eingeloggte User (Admin) sehen die Seite immer normal.
  * wp-login.php und /wp-admin sind immer erreichbar.
@@ -2203,6 +2204,12 @@ foreach ( array_keys( $_COOKIE ) as $_wph_key ) {
 
 http_response_code( 200 );
 header( 'Content-Type: text/html; charset=UTF-8' );
+// Nie cachen: nginx (X-Accel-Expires/Cache-Control), Browser/Proxies, Cache-Plugins (WPHO-201)
+if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+    define( 'DONOTCACHEPAGE', true );
+}
+header( 'X-Accel-Expires: 0' );
+header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 
 $_wph_host = htmlspecialchars( $_SERVER['HTTP_HOST'] ?? '', ENT_QUOTES, 'UTF-8' );
 

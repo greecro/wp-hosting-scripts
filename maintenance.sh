@@ -46,24 +46,42 @@ NONINT=false
 source /etc/wp-hosting/config
 
 SITES_DIR="/etc/wp-hosting/sites"
+# Cache-Pfad aus der nginx-Konfiguration (setup-web.sh schreibt fastcgi_cache_path dorthin),
+# Fallback auf den Standard. FASTCGI_CACHE_DIR aus der Umgebung hat Vorrang.
+if [[ -z "${FASTCGI_CACHE_DIR:-}" && -f /etc/nginx/conf.d/fastcgi-cache.conf ]]; then
+    FASTCGI_CACHE_DIR=$(awk '$1 == "fastcgi_cache_path" { sub(/;$/, "", $2); print $2; exit }' \
+        /etc/nginx/conf.d/fastcgi-cache.conf)
+fi
 FASTCGI_CACHE_DIR="${FASTCGI_CACHE_DIR:-/var/cache/nginx/wp}"
+FASTCGI_CACHE_DIR="${FASTCGI_CACHE_DIR%/}"
 flag_of() { echo "/var/www/$1/wp-content/.maintenance-active"; }
 
 # FastCGI-Cache-Einträge einer Domain entfernen.
-# WARUM das sein MUSS: nginx cacht 200er eine Stunde (fastcgi_cache_valid 200 … 1h) und
+# WARUM das sein MUSS: nginx cacht 200er eine Stunde (fastcgi_cache_valid 200 1h) und
 # beantwortet Anfragen dann ohne PHP — das mu-Plugin, das den Wartungsmodus umsetzt, läuft
 # also gar nicht. Ohne Purge sieht ein normaler Besucher nach dem Einschalten weiter die
 # alte Seite (verifiziert: normale URL 200, Cache-Buster/POST 503). Umgekehrt beim
-# Freischalten: frische Inhalte statt Restbestände.
-# Der Cache-Key ist "$scheme$request_method$host$request_uri" und steht im Datei-Header,
-# daher lassen sich die Einträge einer Domain per grep finden. Ein Treffer zu viel wäre
-# unkritisch (Cache baut sich neu auf), deshalb bewusst simpel gehalten.
+# Freischalten: frische Inhalte statt Restbestände (WPHO-201).
+# Jeder Cache-Eintrag trägt seinen Key in einer Zeile "KEY: …". Key-Format (install-wp.sh):
+#   "$scheme$http_x_forwarded_proto$request_method$host$request_uri"  → KEY: httphttpsGETexample.com/…
+# Ältere Vhosts ohne X-Forwarded-Proto (KEY: httpGETexample.com/…) passen ebenso. Gesucht wird
+# nur in dieser Zeile und nur nach exakt diesem Host (mit/ohne www.), nicht im Seiteninhalt —
+# sonst träfe es auch Seiten anderer Domains, die die Domain erwähnen, oder Subdomains.
 purge_fastcgi_cache() {
-    local dom="$1" files=() n=0
-    [[ -d "$FASTCGI_CACHE_DIR" ]] || return 0
-    mapfile -t files < <(grep -rlF -- "$dom" "$FASTCGI_CACHE_DIR" 2>/dev/null || true)
-    n=${#files[@]}
-    (( n > 0 )) && rm -f -- "${files[@]}"
+    local dom="$1" dom_re files=() f n=0
+    [[ -n "$FASTCGI_CACHE_DIR" && "$FASTCGI_CACHE_DIR" != "/" && -d "$FASTCGI_CACHE_DIR" ]] || {
+        warn "FastCGI-Cache-Verzeichnis nicht gefunden (${FASTCGI_CACHE_DIR:-leer}) — kein Purge"
+        return 0
+    }
+    [[ "$dom" =~ ^[a-z0-9.-]+$ ]] || { warn "Ungültige Domain für Cache-Purge: ${dom}"; return 0; }
+    dom_re="${dom//./\\.}"
+    mapfile -t files < <(grep -rlaE -- "^KEY: [a-z]*(GET|HEAD)(www\\.)?${dom_re}/" \
+        "$FASTCGI_CACHE_DIR" 2>/dev/null || true)
+    for f in "${files[@]}"; do
+        # nur reguläre Dateien unterhalb des Cache-Pfads
+        [[ "$f" == "$FASTCGI_CACHE_DIR"/* && -f "$f" && ! -L "$f" ]] || continue
+        rm -f -- "$f" && n=$((n + 1))
+    done
     info "FastCGI-Cache: ${n} Eintrag/Einträge für ${dom} entfernt"
 }
 
