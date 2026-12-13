@@ -16,7 +16,7 @@ und Filebrowser-User** — sauber voneinander isoliert.
 - 🌐 **Multi-Tenant-Web-Stack** — Nginx + FastCGI-Cache, PHP 8.3-FPM (pro Site eigener Pool), Redis Object Cache
 - 🛍️ **WooCommerce-DE-ready** — rechtliche Seiten, Widerrufsrecht-Checkbox (§356/§312j BGB), 4 Payment-Gateways, PDF-Rechnungen
 - 📊 **Tracking lean & DSGVO-konform** — Matomo (cookieless) + GA4 (via Pixel Manager; Measurement-ID setzt das Provisioning) + Pixel Manager (alle Ad-Plattformen + CAPI) + FAZ Consent. Kein GTM.
-- 🔒 **Härtung out-of-the-box** — fail2ban, Rate-Limits, 2FA, Chroot-SFTP, Vhost-Hardening
+- 🔒 **Härtung out-of-the-box** — fail2ban, Rate-Limits, 2FA, Chroot-SFTP, Vhost-Hardening, `/proc` mit `hidepid=invisible` (Site-User sehen keine fremden Prozesse; Gruppe `proc` für polkitd)
 - 💾 **Backups + Monitoring** — täglich Files & DB, 7-Tage-Mirror nach R2/S3/SFTP (optional age-verschlüsselt), Backup-Verify, Disk-/SSL-Alerts
 - 🔁 **Reproduzierbar** — config-getriebener, non-interaktiver Modus für Ansible/Automation
 

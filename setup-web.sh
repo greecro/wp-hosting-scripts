@@ -980,6 +980,28 @@ ufw allow from "$NPM_IP" to any port 8090
 ufw --force enable
 log "Firewall konfiguriert (22 aus ${SSH_ALLOW_FROM} | 80+8080+8090 nur vom Reverse-Proxy: ${NPM_IP})"
 
+# ── /proc mit hidepid (WPHO-3) ────────────────────────────────────────────
+# Jeder Site-User (PHP-FPM, SFTP) sieht sonst die Prozesse aller anderen Sites samt
+# Kommandozeilen. hidepid=invisible blendet fremde Prozesse aus; Gruppe proc nimmt
+# Dienste aus, die alle Prozesse sehen müssen (polkitd). Wie auf der Shop-VM umgesetzt.
+getent group proc >/dev/null || groupadd --system proc
+if id polkitd &>/dev/null; then usermod -aG proc polkitd; fi
+if ! awk '$1 !~ /^#/ && $2 == "/proc" { f = 1 } END { exit !f }' /etc/fstab; then
+    echo "proc  /proc  proc  defaults,nosuid,nodev,noexec,hidepid=invisible,gid=proc  0  0" >> /etc/fstab
+    log "/etc/fstab: proc-Zeile mit hidepid=invisible ergänzt"
+else
+    info "/etc/fstab hat schon eine /proc-Zeile — unverändert gelassen"
+fi
+mount -o remount,hidepid=invisible,gid=proc /proc || warn "/proc-Remount mit hidepid fehlgeschlagen"
+if systemctl cat polkit.service &>/dev/null; then systemctl restart polkit || warn "polkit-Neustart fehlgeschlagen"; fi
+systemctl daemon-reload
+_proc_opts=$(findmnt -no OPTIONS /proc 2>/dev/null || true)
+if [[ "$_proc_opts" == *hidepid=* ]]; then
+    log "/proc: hidepid aktiv (${_proc_opts})"
+else
+    warn "/proc: hidepid NICHT aktiv — prüfen (findmnt /proc)"
+fi
+
 # ── Verzeichnisstruktur ───────────────────────────────────────────────────
 mkdir -p /var/www
 mkdir -p /etc/wp-hosting/sites
