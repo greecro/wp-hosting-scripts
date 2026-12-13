@@ -430,22 +430,28 @@ log "SFTP Chroot eingerichtet: ${SFTP_CHROOT}"
 mkdir -p "${SITE_PATH}/wp-content/mu-plugins"
 cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
 <?php
-// Maintenance Mode (Flag: wp-content/.maintenance-active), Login/Admin-Bypass
-$_f = dirname(__FILE__) . '/../.maintenance-active';
-if (!file_exists($_f)) return;
-if (isset($_SERVER['REQUEST_URI']) && strpos($_SERVER['REQUEST_URI'], 'wp-login.php') !== false) return;
+// Maintenance Mode (Flag: wp-content/.maintenance-active), Login/Admin-Bypass.
+// CLI/Cron nie blockieren (sonst liefert wp-cli die Wartungsseite statt eines Ergebnisses).
+if ((defined('WP_CLI') && WP_CLI) || (defined('DOING_CRON') && DOING_CRON)) return;
+if (!file_exists(dirname(__FILE__) . '/../.maintenance-active')) return;
+// Nur der Pfad zaehlt, nicht der Query-String (WHS-22)
+$_p = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+if ($_p === '/wp-login.php' || preg_match('#^/wp-admin(/|$)#', $_p)) return;
 // base send: signierte REST-Abfragen und Webhook-Zustellungen auch im Wartungsmodus durchlassen (Echtheit prueft das Plugin per HMAC).
-if (isset($_SERVER['REQUEST_URI']) && (strpos($_SERVER['REQUEST_URI'], '/wp-json/basend/') === 0 || strpos($_SERVER['REQUEST_URI'], 'rest_route=/basend/') !== false)) return;
-foreach (array_keys($_COOKIE) as $_k) { if (strpos($_k, 'wordpress_logged_in_') === 0) return; }
-http_response_code(503);
-header('Retry-After: 3600');
-header('Content-Type: text/html; charset=UTF-8');
-// Nie cachen (nginx, Proxies, Cache-Plugins) (WPHO-201)
-if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
-header('X-Accel-Expires: 0');
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-echo '<!doctype html><meta charset="utf-8"><title>Wartung</title><h1>Wartungsarbeiten</h1><p>Diese Seite ist kurzzeitig nicht verfügbar. Bitte in Kürze erneut versuchen.</p>';
-exit;
+if (strpos($_p, '/wp-json/basend/') === 0 || strpos((string) ($_GET['rest_route'] ?? ''), '/basend/') === 0) return;
+// Anmeldung pruefen, wenn WordPress das Auth-Cookie validieren kann — nicht am Cookie-Namen (WHS-22)
+add_action('init', function () {
+    if (is_user_logged_in()) return;
+    http_response_code(503);
+    header('Retry-After: 3600');
+    header('Content-Type: text/html; charset=UTF-8');
+    // Nie cachen (nginx, Proxies, Cache-Plugins) (WPHO-201)
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+    header('X-Accel-Expires: 0');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    echo '<!doctype html><meta charset="utf-8"><title>Wartung</title><h1>Wartungsarbeiten</h1><p>Diese Seite ist kurzzeitig nicht verfügbar. Bitte in Kürze erneut versuchen.</p>';
+    exit;
+}, 0);
 MUPLUGIN
 chown "${SYSTEM_USER}:${SYSTEM_USER}" "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php"
 

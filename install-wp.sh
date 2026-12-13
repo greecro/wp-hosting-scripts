@@ -2177,8 +2177,12 @@ cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
  * DONOTCACHEPAGE fuer Cache-Plugins. maintenance.sh leert zusaetzlich bei jedem
  * Wechsel die Cache-Eintraege der Domain (alte Live-Seiten beim Einschalten).
  *
- * Eingeloggte User (Admin) sehen die Seite immer normal.
- * wp-login.php und /wp-admin sind immer erreichbar.
+ * Eingeloggte User (Admin) sehen die Seite immer normal — geprueft von WordPress selbst
+ * (is_user_logged_in auf init, also mit validiertem Auth-Cookie), nicht am Cookie-Namen:
+ * ein beliebiges Cookie "wordpress_logged_in_x" liess vorher jeden durch (WHS-22).
+ * wp-login.php, /wp-admin (inkl. admin-ajax.php) und die base-send-REST-Routen sind immer
+ * erreichbar. Der nginx-Cache-Bypass fuer Login-Cookies bleibt: so landen auch gefaelschte
+ * Cookies bei PHP und bekommen hier die Platzhalterseite.
  */
 
 // CLI und Cron nie blockieren — sonst sind wp-cli-Wartungsskripte (update-wp,
@@ -2194,26 +2198,28 @@ if ( ! file_exists( $_wph_flag ) ) {
     return;
 }
 
-$_wph_uri = $_SERVER['REQUEST_URI'] ?? '';
+// Nur der Pfad zaehlt, nicht der Query-String: "/?x=wp-login.php" oeffnete vorher jede Seite.
+$_wph_path = (string) parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
 
-// wp-login.php immer durchlassen, /wp-admin ebenso: WordPress leitet Ausgeloggte dort
-// selbst auf den Login um (sonst sahen sie unter /wp-admin nur die Platzhalterseite)
-if ( strpos( $_wph_uri, 'wp-login.php' ) !== false || preg_match( '#^/wp-admin(/|$|\?)#', $_wph_uri ) ) {
+// wp-login.php immer durchlassen, /wp-admin ebenso (auch admin-ajax.php): WordPress leitet
+// Ausgeloggte dort selbst auf den Login um (sonst sahen sie unter /wp-admin nur die Platzhalterseite)
+if ( $_wph_path === '/wp-login.php' || preg_match( '#^/wp-admin(/|$)#', $_wph_path ) ) {
     return;
 }
 
 // base send (Newsletter-Plugin): signierte REST-Abfragen und Webhook-Zustellungen muessen auch im
 // Wartungsmodus durch, sonst bekommt base send die Platzhalterseite statt JSON (real 2026-10-18,
 // examplecom). Die Echtheit prueft das Plugin selbst per HMAC, hier wird nichts geoeffnet.
-if ( strpos( $_wph_uri, '/wp-json/basend/' ) === 0 || strpos( $_wph_uri, 'rest_route=/basend/' ) !== false ) {
+if ( strpos( $_wph_path, '/wp-json/basend/' ) === 0
+    || strpos( (string) ( $_GET['rest_route'] ?? '' ), '/basend/' ) === 0 ) {
     return;
 }
 
-// Eingeloggte User durchlassen (Cookie-Check vor WordPress-Init)
-foreach ( array_keys( $_COOKIE ) as $_wph_key ) {
-    if ( strpos( $_wph_key, 'wordpress_logged_in_' ) === 0 ) {
-        return;
-    }
+// Ab hier entscheidet WordPress: init laeuft nach dem Laden der Pluggables und vor REST-Routing
+// und Template, is_user_logged_in() prueft das Auth-Cookie kryptografisch (WHS-22).
+add_action( 'init', function () {
+if ( is_user_logged_in() ) {
+    return;
 }
 
 http_response_code( 200 );
@@ -2230,8 +2236,7 @@ $_wph_host = htmlspecialchars( $_SERVER['HTTP_HOST'] ?? '', ENT_QUOTES, 'UTF-8' 
 // Matomo-Tracking auf der Platzhalterseite: erst moeglich, sobald provision-endpoint.sh
 // die idSite in die SEOpress-Option geschrieben hat (Phase 2, Schritt 4). Bis dahin
 // laeuft die Seite ohnehin noch nicht oeffentlich (DNS/Caddy erst Schritt 1-2 davor),
-// die kurze Luecke bleibt folgenlos. Kein WordPress-Boot noetig — get_option() reicht,
-// die DB-Verbindung steht auf mu-plugins-Ebene schon.
+// die kurze Luecke bleibt folgenlos.
 $_wph_matomo_snippet = '';
 if ( function_exists( 'get_option' ) ) {
     $_wph_seo = get_option( 'seopress_google_analytics_option_name' );
@@ -2294,6 +2299,7 @@ HTML;
 </html>
 <?php
 die();
+}, 0 );
 MUPLUGIN
 log "Must-Use Plugin: Maintenance Mode erstellt"
 
