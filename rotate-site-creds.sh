@@ -36,6 +36,8 @@ echo "felder: admin-user=$AU system-user=$SU fb-user=$FBU pfad=$P"
 [[ "$AU" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "FAIL: Admin-User in $F ist kein Login — Feld zuerst korrigieren"; exit 1; }
 if [ "$DRY" = "--dry-run" ]; then echo "DRY-RUN: keine Aenderung"; exit 0; fi
 
+# Teilfehler ab hier sammeln statt still weiterzulaufen: am Ende Exit 4 mit Liste (Review WPHO-21)
+ERRORS=()
 # Filebrowser nach Abbruch immer wieder starten
 FB_WAS=$(systemctl is-active filebrowser || true)
 trap '[ "$FB_WAS" = active ] && systemctl start filebrowser >/dev/null 2>&1 || true' EXIT
@@ -55,29 +57,53 @@ echo "admin-pass: $r"; [ "$r" = OK ] || exit 2
 
 # 3) Filebrowser: CLI kennt nur --password (argv, Bestandsmuster aus install-wp.sh); Dienst muss stehen
 [ "$FB_WAS" = active ] && systemctl stop filebrowser
-if filebrowser users update "$FBU" --password "$NEW_FB" -c /etc/filebrowser/settings.json -d /etc/filebrowser/database.db >/dev/null 2>&1; then echo "fb-pass: gesetzt"; else echo "fb-pass: FAIL (update)"; fi
+FB_OK=false
+if filebrowser users update "$FBU" --password "$NEW_FB" -c /etc/filebrowser/settings.json -d /etc/filebrowser/database.db >/dev/null 2>&1; then
+  echo "fb-pass: gesetzt"; FB_OK=true
+else
+  echo "fb-pass: FAIL (update)"; ERRORS+=("filebrowser-update")
+fi
 [ "$FB_WAS" = active ] && systemctl start filebrowser && sleep 2
-code=$(printf '{"username":"%s","password":"%s"}' "$FBU" "$NEW_FB" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST --data-binary @- http://127.0.0.1:8090/api/login || true)
-[ "$code" = 200 ] && echo "fb-login: OK (200)" || echo "fb-login: FAIL ($code)"
+if $FB_OK; then
+  code=$(printf '{"username":"%s","password":"%s"}' "$FBU" "$NEW_FB" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST --data-binary @- http://127.0.0.1:8090/api/login || true)
+  if [ "$code" = 200 ]; then echo "fb-login: OK (200)"; else echo "fb-login: FAIL ($code)"; ERRORS+=("filebrowser-login"); fi
+fi
 
 # 4) SFTP = Unix-Pass des Site-Users, Beweis per crypt-Vergleich (perl, ENV)
-printf '%s:%s\n' "$SU" "$NEW_SFTP" | chpasswd
-NEWSFTP="$NEW_SFTP" SUSER="$SU" perl -e '$h=(getpwnam($ENV{SUSER}))[1]; print crypt($ENV{NEWSFTP},$h) eq $h ? "sftp-pass: OK\n" : "sftp-pass: FAIL\n"'
+printf '%s:%s\n' "$SU" "$NEW_SFTP" | chpasswd || true   # Ergebnis zählt nur per Beweis darunter
+if NEWSFTP="$NEW_SFTP" SUSER="$SU" perl -e '$h=(getpwnam($ENV{SUSER}))[1]; exit(defined $h && crypt($ENV{NEWSFTP},$h) eq $h ? 0 : 1)'; then
+  echo "sftp-pass: OK"; SFTP_OK=true
+else
+  echo "sftp-pass: FAIL"; ERRORS+=("sftp"); SFTP_OK=false
+fi
 
-# 5) Site-Datei nachziehen (perl liest ENV), 600 root, Rücklese per Hash
-A="$NEW_ADMIN" D="$NEW_DB" B="$NEW_FB" T="$NEW_SFTP" perl -pi -e '
+# 5) Site-Datei nachziehen (perl liest ENV), 600 root, Rücklese per Hash. FB- und SFTP-Wert nur,
+#    wenn das jeweilige Setzen belegt ist — sonst stünde dort ein Passwort, das nirgends gilt.
+B=""; T=""; WANT=2
+if $FB_OK;   then B="$NEW_FB";   WANT=$((WANT + 1)); fi
+if $SFTP_OK; then T="$NEW_SFTP"; WANT=$((WANT + 1)); fi
+if A="$NEW_ADMIN" D="$NEW_DB" B="$B" T="$T" W="$WANT" perl -pi -e '
   $n += s/^(Admin-Pass:\s+).*/$1$ENV{A}/; $n += s/^(DB-Pass:\s+).*/$1$ENV{D}/;
-  $n += s/^(FB-Pass:\s+).*/$1$ENV{B}/;    $n += s/^(SFTP-Pass:\s+).*/$1$ENV{T}/;
-  END { exit($n == 4 ? 0 : 4) }' "$F" || echo "sites-file: FAIL (nicht 4 Ersetzungen)"
+  $n += s/^(FB-Pass:\s+).*/$1$ENV{B}/   if length $ENV{B};
+  $n += s/^(SFTP-Pass:\s+).*/$1$ENV{T}/ if length $ENV{T};
+  END { exit($n == $ENV{W} ? 0 : 4) }' "$F"; then
+  echo "sites-file: ${WANT} Werte geschrieben"
+else
+  echo "sites-file: FAIL (nicht ${WANT} Ersetzungen)"; ERRORS+=("sites-file")
+fi
 chmod 600 "$F"; chown root:root "$F"
 echo "sites-file-sha256 admin=$(h "$(field Admin-Pass)") db=$(h "$(field DB-Pass)") fb=$(h "$(field FB-Pass)") sftp=$(h "$(field SFTP-Pass)")"
 
 # 6) Reichweite des Leaks: Sessions beenden, Salts neu, Fremdeintraege und Checksummen pruefen
-sudo -u "$SU" wp --path="$P" user session destroy "$AU" --all >/dev/null 2>&1 && echo "sessions: destroyed" || echo "sessions: FAIL"
-/usr/local/sbin/wp-shuffle-salts.sh "$P" 2>&1 | sed 's/^/   /' && echo "salts: shuffled" || echo "salts: FAIL"
+if sudo -u "$SU" wp --path="$P" user session destroy "$AU" --all >/dev/null 2>&1; then echo "sessions: destroyed"; else echo "sessions: FAIL"; ERRORS+=("sessions"); fi
+if /usr/local/sbin/wp-shuffle-salts.sh "$P" 2>&1 | sed 's/^/   /'; then echo "salts: shuffled"; else echo "salts: FAIL"; ERRORS+=("salts"); fi
 # Prüfausgaben: ein Fehlschlag (z. B. abweichende Checksumme) darf unter pipefail den Bericht nicht abbrechen
 echo "-- Administratoren:"; sudo -u "$SU" wp --path="$P" user list --role=administrator --fields=ID,user_login,user_registered 2>/dev/null || echo "(FAIL)"
 echo "-- Application-Passwords von $AU:"; sudo -u "$SU" wp --path="$P" user application-password list "$AU" --fields=name,created 2>/dev/null || echo "(keine)"
 echo "-- core verify-checksums:"; { sudo -u "$SU" wp --path="$P" core verify-checksums 2>&1 || true; } | tail -3
 echo "-- plugin verify-checksums:"; { sudo -u "$SU" wp --path="$P" plugin verify-checksums --all 2>&1 || true; } | tail -5
+if [ ${#ERRORS[@]} -gt 0 ]; then
+  echo "FAIL: ${#ERRORS[@]} Teilschritt(e) gescheitert: ${ERRORS[*]} — WP-Admin und DB sind rotiert, Rest nachholen"
+  exit 4
+fi
 echo "DONE"
