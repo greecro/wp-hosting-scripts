@@ -29,6 +29,7 @@ und Filebrowser-User** — sauber voneinander isoliert.
 - [Monitoring & Alerts](#monitoring--alerts)
 - [Backup](#backup)
 - [Zugangsdaten](#zugangsdaten)
+- [Site-Zugangsdaten rotieren](#site-zugangsdaten-rotieren)
 - [SFTP-Zugang pro Site](#sftp-zugang-pro-site)
 - [Maintenance Mode](#maintenance-mode)
 - [Voraussetzungen](#voraussetzungen)
@@ -70,6 +71,8 @@ Internet → Cloudflare → Caddy (SSL)
 | `health-check.sh` | Web-VM | HTTP, PHP-FPM, DB aller Sites prüfen | Bei Bedarf |
 | `reset-wp-admin.sh` | Web-VM | WordPress-Admin-Passwort zurücksetzen | Bei Bedarf |
 | `rotate-keys.sh` | Web-VM | WordPress Security Keys rotieren (über `wp-shuffle-salts.sh`) | Alle 3–6 Monate |
+| `rotate-site-creds.sh` | Web-VM | Zugangsdaten einer Site rotieren (WP-Admin, DB-Passwort in wp-config, Filebrowser, SFTP), danach Sessions und Salts; Werte per stdin, siehe [Site-Zugangsdaten rotieren](#site-zugangsdaten-rotieren) | Bei Verdacht auf Leck |
+| `rotate-db-user-pass.sh` | Datenbank-VM | Passwort eines Site-DB-Users setzen (Gegenstück zu `rotate-site-creds.sh`, Wert per stdin, ohne General-/Binlog) | Bei Verdacht auf Leck |
 | `wp-shuffle-salts.sh` | Web-VM | Salts einer Site rotieren und die FluentSMTP-Zugangsdaten dabei neu verschlüsseln (sonst sind sie nach der Rotation unlesbar); von `setup-web.sh` nach `/usr/local/sbin` gelegt, PHP-Teil `fluentsmtp-keep.php` | Von den Rotations-Scripts aufgerufen |
 | `restore-wp.sh` | Web-VM | WordPress-Site aus Backup wiederherstellen (mit HTTP-Test + Auto-Rollback) | Bei Bedarf |
 | `backup-verify.sh` | Web-VM | Backup-Integrität prüfen (tar + age-Decrypt) | Wöchentlich (Cron) |
@@ -411,6 +414,25 @@ Bestehende Sites müssen danach manuell mit `wp plugin install ... --force` aktu
 | `/etc/wp-hosting/db-backup.conf` | rclone-Remote-Ziel — geteilt von Auto-Cron + `db-backup.sh` (DB-VM) |
 | `/etc/wp-hosting/sites/<domain>.txt` | WP-Admin, DB, Filebrowser, SFTP pro Site |
 | `/etc/wp-hosting/deleted/<domain>.<datum>.txt` | Archivierte Zugangsdaten gelöschter Sites |
+
+### Site-Zugangsdaten rotieren
+
+Bei Verdacht auf ein Leck alle Zugangsdaten einer Site neu setzen. Beide Scripts lesen die neuen
+Werte **nur per stdin** (nie als Argument, nie im Klartext ausgegeben, nur gekürzte SHA256 zum
+Abgleich) und bieten `--dry-run`. Reihenfolge:
+
+1. **Passwort-Manager zuerst:** neue Werte erzeugen und dort speichern (WP-Admin 28, DB 32,
+   Filebrowser 20, SFTP 20 Zeichen, nur `A-Za-z0-9`). Erst danach etwas ändern.
+2. **Datenbank-VM:** `rotate-db-user-pass.sh <db-user> <web-vm-host>` mit dem DB-Passwort als einziger
+   stdin-Zeile. Prüft, dass genau dieser User@Host existiert, setzt das Passwort ohne General-/Binlog
+   und belegt das Ergebnis per Hash-Vergleich.
+3. **Web-VM:** `rotate-site-creds.sh <domain>` mit den vier Werten als stdin-Zeilen (Admin, DB,
+   Filebrowser, SFTP). Trägt das DB-Passwort in `wp-config.php` ein und prüft die Verbindung —
+   deshalb nach Schritt 2. Danach Admin-Passwort, Filebrowser, SFTP, Site-Datei, Sessions und Salts
+   (über `wp-shuffle-salts.sh`, FluentSMTP bleibt lesbar), zum Schluss Admins, Application Passwords
+   und Checksummen zur Kontrolle.
+
+Werte nie über `ssh host "cmd <wert>"` übergeben, sondern als stdin der ssh-Verbindung.
 
 ---
 

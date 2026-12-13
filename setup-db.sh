@@ -605,6 +605,14 @@ chmod +x /usr/local/bin/disk-alert.sh
 echo "0 * * * * root /usr/local/bin/disk-alert.sh" > /etc/cron.d/disk-alert
 [[ -n "${SLACK_WEBHOOK_URL:-}" ]] && log "Disk Space Alert eingerichtet (stündlich, Slack bei >80%/>90%)" || log "Disk Space Alert eingerichtet (kein Slack-Webhook — nur lokal)"
 
+# Passwort-Rotation eines Site-DB-Users (Gegenstück zu rotate-site-creds.sh auf der Web-VM,
+# kein Cron — von Hand mit dem neuen Passwort per stdin). Liegt das Script nicht neben
+# setup-db.sh (Einzel-Download per curl), wird es übersprungen.
+if [[ -f "$(dirname "$0")/rotate-db-user-pass.sh" ]]; then
+    install -D -m 700 -o root -g root "$(dirname "$0")/rotate-db-user-pass.sh" /usr/local/sbin/rotate-db-user-pass.sh
+    log "rotate-db-user-pass.sh installiert (/usr/local/sbin, neues Passwort via stdin)"
+fi
+
 # ── Services starten ───────────────────────────────────────────────────────
 systemctl enable mariadb
 systemctl restart mariadb
