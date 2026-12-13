@@ -64,8 +64,10 @@ SITE_PATH="/var/www/${DOMAIN}"
 # — die chown -R auf wp-content wären damit ins Leere gelaufen und hätten die
 # wiederhergestellten Dateien im falschen Eigentum gelassen (Site kann nicht schreiben).
 SYSTEM_USER=$(sed -nE 's/^System-User:[[:space:]]*//p' "$CRED_FILE" | head -1)
+# DOMAIN_SAFE immer setzen: TMP_RESTORE braucht es auch, wenn der System-User aus der Cred-Datei kommt
+# (sonst bricht set -u den Datei-Restore mit "unbound variable" ab, real 2026-12-13 im Restore-Test).
+DOMAIN_SAFE="$(printf '%s' "$DOMAIN" | tr -cd 'a-z0-9' | cut -c1-12)_$(printf '%s' "$DOMAIN" | sha256sum | cut -c1-8)"
 if [[ -z "$SYSTEM_USER" ]]; then
-    DOMAIN_SAFE="$(printf '%s' "$DOMAIN" | tr -cd 'a-z0-9' | cut -c1-12)_$(printf '%s' "$DOMAIN" | sha256sum | cut -c1-8)"
     SYSTEM_USER="wp_${DOMAIN_SAFE}"
     warn "System-User nicht in ${CRED_FILE} — abgeleitet: ${SYSTEM_USER}"
 fi
