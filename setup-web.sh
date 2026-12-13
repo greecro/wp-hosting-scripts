@@ -1169,6 +1169,14 @@ if [[ -f "$(dirname "$0")/fluentsmtp-configure.sh" ]]; then
     log "fluentsmtp-configure.sh installiert (/usr/local/sbin, SMTP-Creds via stdin)"
 fi
 
+# Salt-Rotation mit Erhalt der FluentSMTP-Zugangsdaten (WPHO-31): gemeinsamer Schritt für
+# rotate-keys.sh, rotate-keys-auto.sh und rotate-site-creds.sh. Ohne ihn rotiert keins davon.
+if [[ -f "$(dirname "$0")/wp-shuffle-salts.sh" ]]; then
+    install -D -m 700 -o root -g root "$(dirname "$0")/wp-shuffle-salts.sh" /usr/local/sbin/wp-shuffle-salts.sh
+    install -D -m 644 "$(dirname "$0")/fluentsmtp-keep.php" /usr/local/lib/wp-hosting/fluentsmtp-keep.php
+    log "wp-shuffle-salts.sh installiert (/usr/local/sbin, Salt-Rotation ohne SMTP-Bruch)"
+fi
+
 # Logo-/Favicon-Sync auf die VM legen (kein Cron — wird pro Site von Hand oder aus der
 # Content-Phase heraus aufgerufen: sudo bash sync-media.sh --domain <domain>).
 if [[ -f "$(dirname "$0")/sync-media.sh" ]]; then

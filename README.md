@@ -69,7 +69,8 @@ Internet → Cloudflare → Caddy (SSL)
 | `migrate-wp.sh` | Web-VM | Externe WordPress-Site importieren | Bei Bedarf |
 | `health-check.sh` | Web-VM | HTTP, PHP-FPM, DB aller Sites prüfen | Bei Bedarf |
 | `reset-wp-admin.sh` | Web-VM | WordPress-Admin-Passwort zurücksetzen | Bei Bedarf |
-| `rotate-keys.sh` | Web-VM | WordPress Security Keys rotieren | Alle 3–6 Monate |
+| `rotate-keys.sh` | Web-VM | WordPress Security Keys rotieren (über `wp-shuffle-salts.sh`) | Alle 3–6 Monate |
+| `wp-shuffle-salts.sh` | Web-VM | Salts einer Site rotieren und die FluentSMTP-Zugangsdaten dabei neu verschlüsseln (sonst sind sie nach der Rotation unlesbar); von `setup-web.sh` nach `/usr/local/sbin` gelegt, PHP-Teil `fluentsmtp-keep.php` | Von den Rotations-Scripts aufgerufen |
 | `restore-wp.sh` | Web-VM | WordPress-Site aus Backup wiederherstellen (mit HTTP-Test + Auto-Rollback) | Bei Bedarf |
 | `backup-verify.sh` | Web-VM | Backup-Integrität prüfen (tar + age-Decrypt) | Wöchentlich (Cron) |
 | `status.sh` | Web-VM | Dashboard: Sites, Disk, Load, SSL, Updates, Backups | Bei Bedarf |

@@ -31,6 +31,13 @@ command -v wp &>/dev/null || err "WP-CLI nicht gefunden."
 
 source /etc/wp-hosting/config
 
+# Salts nur über wp-shuffle-salts.sh rotieren: es sichert die FluentSMTP-Zugangsdaten, die mit
+# LOGGED_IN_KEY/LOGGED_IN_SALT verschlüsselt sind, und speichert sie danach neu (WPHO-31).
+# Ein direktes `wp config shuffle-salts` macht das SMTP-Passwort unlesbar, der Versand scheitert.
+SHUFFLE="/usr/local/sbin/wp-shuffle-salts.sh"
+[[ -x "$SHUFFLE" && -f /usr/local/lib/wp-hosting/fluentsmtp-keep.php ]] \
+    || err "${SHUFFLE} oder fluentsmtp-keep.php fehlt — setup-web.sh erneut ausführen (ohne sie bricht SMTP nach der Rotation)."
+
 SITES_DIR="/etc/wp-hosting/sites"
 [[ -z "$(ls -A "$SITES_DIR" 2>/dev/null)" ]] && err "Keine installierten Sites gefunden."
 
@@ -91,7 +98,7 @@ for DOMAIN in "${SITES_TO_ROTATE[@]}"; do
     echo -e "${BLUE}──────────────────────────────────────────────${NC}"
     info "Rotiere Keys: ${BOLD}${DOMAIN}${NC}"
 
-    if wp_as "$SITE_PATH" config shuffle-salts 2>/dev/null; then
+    if "$SHUFFLE" "$SITE_PATH" 2>&1 | sed 's/^/      /'; then
         log "  Security Keys rotiert"
         # Alle aktiven Sessions für alle User beenden (</dev/null: wp darf die Userliste nicht schlucken)
         if wp_as "$SITE_PATH" user list --field=user_login 2>/dev/null | \
@@ -133,6 +140,7 @@ echo ""
 # ── Optionaler Cron einrichten ────────────────────────────────────────────
 CRON_FILE="/etc/cron.d/wp-rotate-keys"
 
+INTERVAL=""
 if [[ ! -f "$CRON_FILE" ]]; then
     echo ""
     echo "Automatische Key-Rotation einrichten?"
@@ -159,9 +167,11 @@ if [[ ! -f "$CRON_FILE" ]]; then
             ;;
         *) err "Ungültige Auswahl." ;;
     esac
+fi
 
-    # Nicht-interaktives Wrapper-Script für den Cron
-    cat > /usr/local/bin/rotate-keys-auto.sh <<'AUTOEOF'
+# Nicht-interaktives Wrapper-Script für den Cron. Wird bei jedem Lauf neu geschrieben, damit
+# ältere Fassungen (direktes shuffle-salts, WPHO-31) auf bestehenden VMs ersetzt werden.
+cat > /usr/local/bin/rotate-keys-auto.sh <<'AUTOEOF'
 #!/bin/bash
 # Automatische Security-Key-Rotation (alle Sites, nicht-interaktiv)
 set -euo pipefail
@@ -193,7 +203,8 @@ for f in "${SITES_DIR}"/*.txt; do
     SITE_PATH="/var/www/${DOMAIN}"
     [[ ! -d "$SITE_PATH" ]] && continue
 
-    if wp_as "$SITE_PATH" config shuffle-salts &>/dev/null; then
+    # wp-shuffle-salts.sh: FluentSMTP-Zugangsdaten bleiben lesbar (WPHO-31); fehlt es, nicht rotieren
+    if [[ -x /usr/local/sbin/wp-shuffle-salts.sh ]] && /usr/local/sbin/wp-shuffle-salts.sh "$SITE_PATH" &>/dev/null; then
         wp_as "$SITE_PATH" user list --field=user_login 2>/dev/null | \
             while IFS= read -r _u; do wp_as "$SITE_PATH" user session destroy "$_u" --all </dev/null &>/dev/null; done || true
         ROTATED=$((ROTATED + 1))
@@ -215,6 +226,9 @@ fi
 
 logger "wp-rotate-keys: ${ROTATED} rotiert, ${FAILED} Fehler"
 AUTOEOF
-    chmod +x /usr/local/bin/rotate-keys-auto.sh
+chmod +x /usr/local/bin/rotate-keys-auto.sh
+if [[ -n "$INTERVAL" ]]; then
     log "Cron eingerichtet: ${INTERVAL} (/etc/cron.d/wp-rotate-keys)"
+else
+    log "rotate-keys-auto.sh aktualisiert (Cron bestand schon: ${CRON_FILE})"
 fi
