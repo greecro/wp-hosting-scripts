@@ -75,7 +75,8 @@ Internet → Cloudflare → Caddy (SSL)
 | `rotate-db-user-pass.sh` | Datenbank-VM | Passwort eines Site-DB-Users setzen (Gegenstück zu `rotate-site-creds.sh`, Wert per stdin, ohne General-/Binlog) | Bei Verdacht auf Leck |
 | `wp-shuffle-salts.sh` | Web-VM | Salts einer Site rotieren und die FluentSMTP-Zugangsdaten dabei neu verschlüsseln (sonst sind sie nach der Rotation unlesbar); von `setup-web.sh` nach `/usr/local/sbin` gelegt, PHP-Teil `fluentsmtp-keep.php` | Von den Rotations-Scripts aufgerufen |
 | `restore-wp.sh` | Web-VM | WordPress-Site aus Backup wiederherstellen (mit HTTP-Test + Auto-Rollback) | Bei Bedarf |
-| `backup-verify.sh` | Web-VM | Backup-Integrität prüfen (tar + age-Decrypt) | Wöchentlich (Cron) |
+| `backup-verify.sh` | Web-VM | Backup vorhanden und plausibel groß (ohne Entschlüsseln) | Wöchentlich (Cron) |
+| `verify-backups-central.sh` | Admin-Host | Datei- und DB-Backups entschlüsseln und prüfen (Web-VMs, `--db-vm`) | Manuell oder launchd |
 | `status.sh` | Web-VM | Dashboard: Sites, Disk, Load, SSL, Updates, Backups | Bei Bedarf |
 | `tail-logs.sh` | Web-VM | Live-Logs einer Site (Nginx + PHP, farblich getrennt) | Bei Bedarf |
 | `audit-plugins.sh` | Web-VM | Plugin-/Site-Audit: veraltete/inaktive Plugins, Admin-User, DB-Bloat | Monatlich |
@@ -399,9 +400,41 @@ sudo bash sync-plugins.sh --list      # Inventar (lokal + remote)
 Bestehende Sites müssen danach manuell mit `wp plugin install ... --force` aktualisiert werden.
 
 ### Backup-Verifikation
-- Wöchentlich (Sonntag 04:00): `backup-verify.sh` prüft tar-Integrität, age-Entschlüsselbarkeit und SQL-Inhalt
+- Wöchentlich (Sonntag 04:00): `backup-verify.sh` prüft auf der Web-VM Existenz und Größe (die VMs haben nur den öffentlichen age-Schlüssel)
 - Slack-Alert bei beschädigten Backups
 - Alle Backup-Crons mit `flock` geschützt (kein paralleler Lauf bei langlaufenden Backups)
+
+**Zentrale Entschlüsselungsprüfung** (`verify-backups-central.sh`, auf einem Host mit 1Password-Zugriff):
+
+```bash
+./verify-backups-central.sh <web-vm-ip> [<web-vm-ip> …] --db-vm <db-vm-ip> [--notify]
+```
+
+- Web-VM: jüngstes Datei-Backup entschlüsseln, tar-Struktur prüfen
+- DB-VM: je Datenbank der jüngste Dump: entschlüsseln, `gzip -t`, SQL am Anfang, `-- Dump completed` am Ende; jüngster Lauf älter als `MAX_AGE_H` (Standard 36 h) = Fehler, eine DB ohne Dump im jüngsten Lauf nur Warnung
+- Zugriff per ssh als `SSH_USER` (Standard `ubuntu`, Root-Login ist gesperrt), Lesen per `cat`, ohne Leserecht per `sudo -n cat`; entschlüsselte Daten landen nie auf der Platte
+- Exit `0` = alles OK, `1` = mindestens eine Prüfung fehlgeschlagen (Alarm), `2` = Aufruf oder Voraussetzung fehlt
+
+Für einen launchd-Job (macOS) braucht das Script in der Umgebung:
+
+| Variable | Zweck |
+|----------|-------|
+| `PATH` | muss `op`, `age`, `jq` enthalten (z. B. `/opt/homebrew/bin:/usr/bin:/bin`) |
+| `OP_SERVICE_ACCOUNT_TOKEN` | Service-Account mit Lesezugriff auf den Vault des age-Schlüssels; aus einer 600-Datei lesen, nicht in die plist schreiben |
+| `SLACK_WEBHOOK_URL` | nur mit `--notify`: bei Exit 1 geht eine Zusammenfassung nach Slack; der Wert wird nie ausgegeben und steht nicht in der Prozessliste |
+| `SSH_USER`, `MAX_AGE_H` | optional |
+
+Die plist ruft am besten einen kleinen Wrapper auf, der die Werte aus Dateien lädt:
+
+```bash
+#!/bin/bash
+OP_SERVICE_ACCOUNT_TOKEN=$(cat "$HOME/.config/wp-hosting/op-token") || exit 2
+SLACK_WEBHOOK_URL=$(cat "$HOME/.config/wp-hosting/slack-webhook") || exit 2
+export OP_SERVICE_ACCOUNT_TOKEN SLACK_WEBHOOK_URL PATH=/opt/homebrew/bin:/usr/bin:/bin
+exec /pfad/zu/verify-backups-central.sh <web-vm-ip> --db-vm <db-vm-ip> --notify
+```
+
+Der ssh-Key für `SSH_USER` muss ohne Passphrase-Abfrage nutzbar sein (`BatchMode=yes`).
 
 ### Pre-Update-Snapshots
 - Vor jedem WordPress-Update wird automatisch ein Schnell-Snapshot (Files + DB) angelegt
