@@ -422,6 +422,20 @@ Bestehende Sites müssen danach manuell mit `wp plugin install ... --force` aktu
 | `/etc/wp-hosting/sites/<domain>.txt` | WP-Admin, DB, Filebrowser, SFTP pro Site |
 | `/etc/wp-hosting/deleted/<domain>.<datum>.txt` | Archivierte Zugangsdaten gelöschter Sites |
 
+### Salt-Rotation auf bestehenden VMs nachziehen
+
+Seit `wp-shuffle-salts.sh` rotiert kein Script mehr direkt mit `wp config shuffle-salts`
+(das macht die FluentSMTP-Zugangsdaten unlesbar). Auf einer VM, die vor dieser Änderung
+eingerichtet wurde, in dieser Reihenfolge:
+
+1. `sudo bash setup-web.sh --config setup-web.conf` aus dem aktuellen Repo — legt
+   `wp-shuffle-salts.sh`, `fluentsmtp-keep.php`, `rotate-site-creds.sh` und `set-user-pass.php` ab.
+2. `sudo bash rotate-keys.sh` einmal ausführen (eine einzelne Site zu wählen genügt). Erst dieser Lauf schreibt
+   `/usr/local/bin/rotate-keys-auto.sh` neu; bis dahin ruft der bestehende Cron die alte
+   Fassung auf, die direkt `shuffle-salts` nutzt.
+
+Ohne Schritt 1 verweigert `rotate-keys.sh` die Rotation, statt SMTP zu brechen.
+
 ### Site-Zugangsdaten rotieren
 
 Bei Verdacht auf ein Leck alle Zugangsdaten einer Site neu setzen. Beide Scripts lesen die neuen
