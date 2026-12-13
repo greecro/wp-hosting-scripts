@@ -9,11 +9,16 @@
 # Usage:
 #   sudo bash sync-media.sh --domain <domain> [--force]
 #
-# Dateien im Bucket unter media/<domain>/ (Markenpaket, erster Treffer gewinnt):
-#   Logo:    logo.png, <marke>-logo-color.png, logo.svg, <marke>-logo-color.svg
-#   Favicon: favicon.png, <marke>-icon-1024.png bzw. icon-1024.png, icon-512.png
-# PNG vor SVG: Ein SVG-Anhang hat in WordPress keine Bildmaße. Beide sind optional,
-# importiert wird, was vorhanden ist.
+# Dateien im Bucket unter media/<domain>/ (Markenpaket, erster Treffer gewinnt, WPHO-17):
+#   Logo:    logo.png, <marke>-logo-color.png, logo.webp, logo.jpg, logo.jpeg,
+#            logo.svg, <marke>-logo-color.svg
+#   Favicon: favicon.png, <marke>-icon-1024.png bzw. icon-1024.png, icon-512.png,
+#            favicon.webp, favicon.jpg, favicon.jpeg, favicon.svg
+# Raster vor SVG: Ein SVG-Anhang hat in WordPress keine Bildmaße, als Site-Icon erzeugt
+# WordPress daraus keine Größen. PNG vor WebP/JPEG wegen Transparenz. Beide sind optional,
+# importiert wird, was vorhanden ist. Ein nicht-quadratisches Raster-Favicon füllt
+# media-import.php per PHP-GD (php8.3-gd aus setup-web.sh) transparent auf 512x512 auf;
+# ohne GD wird gewarnt und unverändert importiert.
 # Idempotent: Sind custom_logo bzw. site_icon schon gesetzt, bleibt die Site unverändert
 # (kein zweiter Anhang). --force importiert trotzdem neu.
 
@@ -65,8 +70,8 @@ mkdir -p "$LOCAL_DIR"
 
 info "Sync ${RCLONE_REMOTE}:${MEDIA_BUCKET}/${DOMAIN}/ → ${LOCAL_DIR}/"
 if ! rclone copy "${RCLONE_REMOTE}:${MEDIA_BUCKET}/${DOMAIN}/" "$LOCAL_DIR/" \
-        --include "logo.png" --include "logo.svg" --include "*-logo-color.png" --include "*-logo-color.svg" \
-        --include "favicon.png" --include "*icon-1024.png" --include "icon-512.png" 2>&1; then
+        --include "logo.{png,webp,jpg,jpeg,svg}" --include "*-logo-color.{png,svg}" \
+        --include "favicon.{png,webp,jpg,jpeg,svg}" --include "*icon-1024.png" --include "icon-512.png" 2>&1; then
     warn "Sync fehlgeschlagen — Bucket/Ordner erreichbar?"
     exit 1
 fi
@@ -83,8 +88,8 @@ first_match() {
     shopt -u nullglob
     return 0
 }
-LOGO=$(first_match "logo.png" "*-logo-color.png" "logo.svg" "*-logo-color.svg")
-FAVICON=$(first_match "favicon.png" "*icon-1024.png" "icon-512.png")
+LOGO=$(first_match "logo.png" "*-logo-color.png" "logo.webp" "logo.jpg" "logo.jpeg" "logo.svg" "*-logo-color.svg")
+FAVICON=$(first_match "favicon.png" "*icon-1024.png" "icon-512.png" "favicon.webp" "favicon.jpg" "favicon.jpeg" "favicon.svg")
 
 if [[ -z "$LOGO" && -z "$FAVICON" ]]; then
     warn "Weder Logo noch Favicon in media/${DOMAIN}/ gefunden — nichts zu tun."
@@ -103,6 +108,8 @@ grep -q '^logo=ok'    <<<"$RESULT" && log "Logo gesetzt (custom_logo)"
 grep -q '^logo=fail'  <<<"$RESULT" && warn "Logo-Import fehlgeschlagen"
 grep -q '^favicon=ok' <<<"$RESULT" && log "Favicon gesetzt (site_icon)"
 grep -q '^favicon=fail' <<<"$RESULT" && warn "Favicon-Import fehlgeschlagen"
+grep -q '^favicon-pad=ok' <<<"$RESULT" && info "Favicon war nicht quadratisch — auf 512x512 aufgefüllt"
+grep -qE '^favicon-pad=(nogd|unlesbar|schreibfehler)' <<<"$RESULT" && warn "Favicon nicht quadratisch und nicht auffüllbar (PHP-GD fehlt?) — unverändert importiert"
 grep -q '=skip'       <<<"$RESULT" && info "Bereits gesetzt, unverändert (neu importieren: --force)"
 # Letztes grep ohne Treffer darf nicht zum Exit-Code des Scripts werden
 exit 0

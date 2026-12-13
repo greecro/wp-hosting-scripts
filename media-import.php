@@ -10,6 +10,10 @@
  * Logo geht auf den WordPress-Standard-Theme-Mod 'custom_logo' (Blocksy nutzt
  * dafuer kein eigenes Feld, sondern die Core-Site-Identity — im Theme-Quellcode
  * verifiziert, nicht angenommen). Favicon geht auf die Core-Option 'site_icon'.
+ *
+ * Nicht-quadratische Raster-Favicons (png/jpg/webp) werden mit PHP-GD auf 512x512
+ * aufgefuellt: transparent, Bild eingepasst und zentriert, als PNG (WPHO-17). WordPress
+ * schneidet ein Site-Icon sonst ab oder lehnt es ab. Ohne GD: Warnung, Import unveraendert.
  */
 require_once ABSPATH . 'wp-admin/includes/image.php';
 require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -51,6 +55,57 @@ function wph_sideload_image( $path ) {
 	return is_wp_error( $id ) ? 0 : $id;
 }
 
+/**
+ * Nicht-quadratisches Rasterbild auf 512x512 auffuellen. Gibt den Pfad einer neuen PNG im
+ * Temp-Verzeichnis zurueck oder '' (quadratisch, SVG, kein GD, nicht lesbar). Status nach
+ * $GLOBALS['wph_pad_status'] fuer die Ausgabe.
+ */
+function wph_pad_square( $path, $size = 512 ) {
+	$GLOBALS['wph_pad_status'] = '';
+	if ( preg_match( '/\.svg$/i', $path ) ) {
+		return '';
+	}
+	$info = @getimagesize( $path );
+	if ( ! $info || $info[0] < 1 || $info[1] < 1 ) {
+		$GLOBALS['wph_pad_status'] = 'unlesbar';
+		return '';
+	}
+	list( $w, $h ) = $info;
+	if ( $w === $h ) {
+		return '';
+	}
+	if ( ! function_exists( 'imagecreatefromstring' ) || ! function_exists( 'imagecreatetruecolor' ) ) {
+		$GLOBALS['wph_pad_status'] = "nogd {$w}x{$h}";
+		return '';
+	}
+	$src = @imagecreatefromstring( (string) file_get_contents( $path ) );
+	if ( ! $src ) {
+		$GLOBALS['wph_pad_status'] = "nogd-format {$w}x{$h}";
+		return '';
+	}
+	$scale = $size / max( $w, $h );
+	$nw    = max( 1, (int) round( $w * $scale ) );
+	$nh    = max( 1, (int) round( $h * $scale ) );
+	$dst   = imagecreatetruecolor( $size, $size );
+	imagealphablending( $dst, false );
+	imagesavealpha( $dst, true );
+	imagefill( $dst, 0, 0, imagecolorallocatealpha( $dst, 0, 0, 0, 127 ) );
+	imagealphablending( $dst, true );
+	imagecopyresampled( $dst, $src, (int) ( ( $size - $nw ) / 2 ), (int) ( ( $size - $nh ) / 2 ), 0, 0, $nw, $nh, $w, $h );
+	$tmp = wp_tempnam( 'favicon-512' );
+	$out = preg_replace( '/\.[^.\/]*$/', '', $tmp ) . '.png';
+	if ( $out !== $tmp ) {
+		@unlink( $tmp );
+	}
+	$ok = imagepng( $dst, $out );
+	if ( ! $ok ) {
+		$GLOBALS['wph_pad_status'] = 'schreibfehler';
+		return '';
+	}
+	$GLOBALS['wph_pad_status'] = "ok {$w}x{$h}->{$size}x{$size}";
+	return $out;
+}
+
 if ( $logo_path && ! $force && wph_has_attachment( get_theme_mod( 'custom_logo' ) ) ) {
 	echo "logo=skip\n";
 } elseif ( $logo_path ) {
@@ -66,7 +121,19 @@ if ( $logo_path && ! $force && wph_has_attachment( get_theme_mod( 'custom_logo' 
 if ( $favicon_path && ! $force && wph_has_attachment( get_option( 'site_icon' ) ) ) {
 	echo "favicon=skip\n";
 } elseif ( $favicon_path ) {
+	$padded = wph_pad_square( $favicon_path );
+	if ( $GLOBALS['wph_pad_status'] !== '' ) {
+		echo 'favicon-pad=' . $GLOBALS['wph_pad_status'] . "\n";
+	}
+	if ( $padded ) {
+		// Name der Quelldatei behalten (Media Library), Inhalt ist die aufgefuellte PNG
+		$named = dirname( $padded ) . '/' . preg_replace( '/\.[^.]+$/', '', basename( $favicon_path ) ) . '-512.png';
+		$favicon_path = @rename( $padded, $named ) ? $named : $padded;
+	}
 	$fav_id = wph_sideload_image( $favicon_path );
+	if ( $padded && file_exists( $favicon_path ) ) {
+		@unlink( $favicon_path ); // Temp-Kopie, falls der Sideload sie nicht verschoben hat
+	}
 	if ( $fav_id ) {
 		update_option( 'site_icon', $fav_id );
 		echo "favicon=ok id={$fav_id}\n";
