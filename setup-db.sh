@@ -443,8 +443,29 @@ fi
 
 echo "[\$(date '+%Y-%m-%d %H:%M')] Backup gestartet (encrypt=\$ENCRYPT)" >> "\$LOG"
 
-# Pro DB ein eigener Dump (System-DBs ausschließen)
-DB_LIST=\$(mysql -N -e "SHOW DATABASES;" 2>/dev/null | grep -Ev '^(information_schema|performance_schema|mysql|sys)\$' || true)
+# Pro DB ein eigener Dump (System-DBs ausschließen).
+# Ist MariaDB nicht erreichbar oder fehlt eine Soll-DB, zählt das als Fehler:
+# sonst löschen Retention + Mirror-Sync nach 8 Tagen alle Dumps lokal und remote.
+if ! ALL_DBS=\$(mysql -N -e "SHOW DATABASES;" 2>>"\$LOG"); then
+    echo "[\$(date '+%Y-%m-%d %H:%M')] FEHLER: MariaDB nicht erreichbar (SHOW DATABASES)" >> "\$LOG"
+    ERRORS=\$((ERRORS + 1))
+    ALL_DBS=""
+fi
+DB_LIST=\$(printf '%s\n' "\$ALL_DBS" | grep -Ev '^(information_schema|performance_schema|mysql|sys)?\$' || true)
+if [[ -z "\$DB_LIST" ]]; then
+    echo "[\$(date '+%Y-%m-%d %H:%M')] FEHLER: keine Datenbank gefunden" >> "\$LOG"
+    ERRORS=\$((ERRORS + 1))
+fi
+# Optionale Soll-Liste: eine DB pro Zeile, # leitet Kommentare ein.
+EXPECTED_FILE="/etc/wp-hosting/backup-expected-dbs.txt"
+if [[ -f "\$EXPECTED_FILE" ]]; then
+    for EXP in \$(grep -Ev '^[[:space:]]*(#|\$)' "\$EXPECTED_FILE"); do
+        if ! printf '%s\n' "\$DB_LIST" | grep -qx "\$EXP"; then
+            echo "[\$(date '+%Y-%m-%d %H:%M')] FEHLER: Soll-DB \${EXP} fehlt" >> "\$LOG"
+            ERRORS=\$((ERRORS + 1))
+        fi
+    done
+fi
 
 for DB in \$DB_LIST; do
     OUTFILE="\${BACKUP_DIR}/\${DB}_\${DATE}.\${EXT}"
@@ -470,14 +491,19 @@ for DB in \$DB_LIST; do
     fi
 done
 
-# Erst lokale Retention durchsetzen (alte Dumps löschen)
-# Danach Mirror-Sync → Remote spiegelt Local exakt → 7 Tage auch Remote
-find "\$BACKUP_DIR" \( -name "*.sql.gz" -o -name "*.sql.gz.age" \) -mtime +\${KEEP_DAYS} -delete 2>/dev/null || true
+# Nur ein fehlerfreier Lauf darf löschen: dann lokale Retention und Mirror-Sync
+# (Remote spiegelt Local exakt → 7 Tage auch Remote). Nach einem Fehler nur
+# hochladen (rclone copy), alte Dumps bleiben lokal und remote erhalten.
+if [[ \${ERRORS} -eq 0 ]]; then
+    find "\$BACKUP_DIR" \( -name "*.sql.gz" -o -name "*.sql.gz.age" \) -mtime +\${KEEP_DAYS} -delete 2>/dev/null || true
+    RCLONE_MODE=sync
+else
+    echo "[\$(date '+%Y-%m-%d %H:%M')] Fehler im Dump: Retention übersprungen, Remote nur copy" >> "\$LOG"
+    RCLONE_MODE=copy
+fi
 
-# Mirror-Sync: rclone löscht auf Remote was lokal nicht mehr da ist
-# → Lokale Retention erzwingt automatisch gleiche Retention auf Remote
 if [[ -n "\$RCLONE_DEST" ]] && command -v rclone &>/dev/null; then
-    if rclone sync "\$BACKUP_DIR" "\$RCLONE_DEST" \
+    if rclone "\$RCLONE_MODE" "\$BACKUP_DIR" "\$RCLONE_DEST" \
         --bwlimit "08:00,8M 22:00,off" \
         --transfers 4 --checkers 8 \
         2>>"\$LOG"; then
