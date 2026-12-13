@@ -144,6 +144,14 @@ if id "$SYSTEM_USER" &>/dev/null; then
     log "Systemuser entfernt: ${SYSTEM_USER}"
 fi
 
+# ── wp-cli-Download-Cache (setup-web.sh-Wrapper: /var/cache/wp-cli/<user>) ──
+# Blieb sonst als Ordner ohne Besitzer stehen (Probe dashy-probe.test 2026-12-14). Nur genau dieser Unterordner.
+WPCLI_CACHE="/var/cache/wp-cli/${SYSTEM_USER}"
+if [[ "$SYSTEM_USER" =~ ^wp_[a-z0-9_]+$ && -d "$WPCLI_CACHE" && ! -L "$WPCLI_CACHE" ]]; then
+    rm -rf --one-file-system -- "$WPCLI_CACHE"
+    log "wp-cli-Cache entfernt: ${WPCLI_CACHE}"
+fi
+
 # ── WP-Cron-Job ───────────────────────────────────────────────────────────
 rm -f "/etc/cron.d/wpcron-${DOMAIN_SAFE}"
 log "WP-Cron-Job entfernt"

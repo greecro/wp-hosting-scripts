@@ -63,6 +63,10 @@ check_domain() { [[ "$1" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && "$1" != *..* ]];
 check_prefix() { [[ "$1" =~ ^[A-Za-z0-9_]{1,24}$ ]]; }
 # Datenzelle: JSON-Objekt oder -Array, eine Zeile, keine Steuerzeichen (auch Tab/ESC), begrenzte Länge. Rückgabe: Grund oder leer.
 check_data() {
+    # Bytesemantik unabhängig von der Locale des Aufrufers: unter C.UTF-8 zählt glibc U+2028/U+2029 zu [[:cntrl:]],
+    # MariaDB gibt sie aber roh aus (gültiges JSON); ein solcher Produktname legte top-products lahm (Probe 2026-12-14).
+    # Tab, ESC und alle anderen C0-Zeichen escapt MariaDB selbst; roh kommen sie nur bei kaputter Ausgabe vor.
+    local LC_ALL=C
     local d="$1"
     (( ${#d} <= MAX_OUT )) || { echo "Ausgabe zu groß"; return; }
     [[ "$d" == *$'\n'* ]] && { echo "Ausgabeformat unerwartet"; return; }
@@ -217,6 +221,8 @@ selftest() {
     e "Datenformat unerwartet" check_data $'[{"a":"x\ty"}]'
     e "Datenformat unerwartet" check_data $'[{"a":"\x1b"}]'
     e "Datenformat unerwartet" check_data $'[{"a":"\x01"}]'
+    e "" check_data $'[{"a":"x\xe2\x80\xa8y\xe2\x80\xa9z"}]'
+    e "" check_data '[{"a":"Mühle \"Zitat\" \u001B"}]'
     e "Ausgabeformat unerwartet" check_data $'[{"a":1}\n]'
     e "Datenformat unerwartet" check_data '[{"a":1'
     e "Datenformat unerwartet" check_data 'NULL'
