@@ -2,11 +2,12 @@
 # einen Marker trägt (WHS-26). Script: /usr/local/sbin/wp-cache-purge.sh, Exit immer 0.
 [Unit]
 Description=FastCGI-Cache-Purge je Site
-# Keine Startgrenze: bei viel Shop-Verkehr (Lagerbestand je Bestellung) kommen Läufe dicht
-# hintereinander; eine Grenze würde die Path-Unit für ALLE Sites stilllegen. Die Rate begrenzt
-# ExecStartPost (1 s je Lauf); ein nicht entfernbarer Marker landet in Quarantäne statt in
-# einer Schleife. Fällt die Path-Unit doch aus, holt sie wp-cache-purge-watchdog.timer zurück.
-StartLimitIntervalSec=0
+# Großzügige Startgrenze: normaler Verkehr (Lagerbestand je Bestellung) bleibt weit darunter,
+# weil ExecStartPost jeden Lauf um 1 s streckt. Sie fängt nur den Fall ab, dass der Dienst gar
+# nicht startet (z. B. 226/NAMESPACE) und ohne Pause neu angestoßen würde. Legt sie die
+# Path-Unit still, holt wp-cache-purge-watchdog.timer sie binnen 5 min zurück.
+StartLimitIntervalSec=60
+StartLimitBurst=120
 
 [Service]
 Type=oneshot

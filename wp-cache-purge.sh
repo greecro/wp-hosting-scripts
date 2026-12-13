@@ -41,7 +41,8 @@ drop_marker() {
     if [[ -L "$m" || -f "$m" ]]; then
         rm -f -- "$m" 2>/dev/null
     elif [[ -d "$m" ]]; then
-        find "$m" -xdev -type d -exec chmod 0700 {} + 2>/dev/null
+        # kein chmod im Baum: find … -exec chmod ließe sich per Symlink-Tausch umlenken;
+        # rm -rf braucht es nicht (CAP_DAC_OVERRIDE + CAP_FOWNER, fts folgt keinen Symlinks)
         rm -rf --one-file-system -- "$m" 2>/dev/null
     elif [[ -e "$m" ]]; then
         rm -f -- "$m" 2>/dev/null

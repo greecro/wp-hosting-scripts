@@ -3,8 +3,9 @@
 Description=Watchdog-Takt für wp-cache-purge.path
 
 [Timer]
-OnBootSec=5min
-OnUnitActiveSec=5min
+# Kalenderzeit statt OnBootSec/OnUnitActiveSec: läuft auch an, wenn der Timer lange
+# nach dem Boot aktiviert wird.
+OnCalendar=*:0/5
 AccuracySec=30s
 
 [Install]

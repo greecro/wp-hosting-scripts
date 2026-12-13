@@ -29,18 +29,15 @@ wph_purge_domain_cache() {
     [[ -n "$dir" && "$dir" == /?* && "$dir" != *..* && -d "$dir" && ! -L "$dir" ]] || return 1
     [[ "$dom" =~ ^[a-z0-9][a-z0-9.-]*$ && "$dom" != *..* ]] || return 2
     dom_re="${dom//./[.]}"
-    # Ein awk-Lauf für viele Dateien (find … -exec … +): je Datei bis zur ersten KEY-Zeile
-    # lesen, dann nextfile — der Seiteninhalt wird nicht durchsucht (schnell bei tausenden
-    # Einträgen). Muster per ENVIRON, nicht per -v (dort würden Escapes umgedeutet).
-    # LC_ALL=C: Kopf ist binär — awk mit UTF-8-Locale bricht sonst an ungültigen Bytes ab.
-    # find folgt keinen Symlinks (Standard -P).
-    while IFS= read -r f; do files+=("$f"); done < <(
-        LC_ALL=C WPH_KEY_RE="^KEY: [a-z]*(GET|HEAD)(www[.])?${dom_re}/" \
-        find "$dir" -type f -exec awk '
-            FNR == 1 { seen = 0 }
-            !seen && /^KEY: / { seen = 1; if ($0 ~ ENVIRON["WPH_KEY_RE"]) print FILENAME; nextfile }
-            FNR > 32 { nextfile }   # Kopf ist ~300 Byte binär; KEY steht davor nie tiefer
-        ' {} + 2>/dev/null || true)
+    # Ein grep-Lauf für viele Dateien (find … -exec … +): -m1 liest je Datei nur bis zur
+    # ersten KEY-Zeile (die Kopfzeile), der Seiteninhalt zählt nicht. grep macht nach einer
+    # unterwegs verschwundenen Datei weiter (mawk bräche ab). -a/LC_ALL=C: Kopf ist binär.
+    # find folgt keinen Symlinks (Standard -P). Cache-Dateinamen sind md5-Hashes ohne ':'.
+    local line key re="^KEY: [a-z]*(GET|HEAD)(www[.])?${dom_re}/"
+    while IFS= read -r line; do
+        f="${line%%:KEY: *}"; key="${line#"$f":}"
+        [[ "$key" =~ $re ]] && files+=("$f")
+    done < <(LC_ALL=C find "$dir" -type f -exec grep -a -m1 -H '^KEY: ' {} + 2>/dev/null || true)
     for f in "${files[@]+"${files[@]}"}"; do
         # nur reguläre Dateien unterhalb des Cache-Pfads
         [[ "$f" == "$dir"/* && -f "$f" && ! -L "$f" ]] || continue
