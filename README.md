@@ -209,7 +209,7 @@ sudo bash maintenance.sh
 ### Infrastruktur
 - Eigener **Systemuser** (`wp_domain_com`) — PHP-FPM läuft unter diesem User
 - Eigener **PHP-FPM-Pool** (dynamic für WP, static für WooCommerce, Slow Log ab 5s)
-- Eigener **Nginx-Vhost** mit FastCGI-Cache und WebP-Serving
+- Eigener **Nginx-Vhost** mit FastCGI-Cache und WebP-Serving (kein Cache für Warenkorb, Kasse, Konto — englische und deutsche Slugs —, eingeloggte User und POST)
 - Eigene **MariaDB-Datenbank** + User mit 32-stelligem Passwort
 - **WP-Cron** extern via cron-job.org (GET `wp-cron.php` alle 5 Min, angelegt durch `provision-endpoint.sh` im privaten `homelab-provisioning`) — lokal `DISABLE_WP_CRON=true`, kein System-Cron, kein Frontend-Overhead
 - **SFTP-Zugang** (Chroot-Jail, Passwort-Auth, landet direkt im Site-Verzeichnis)
@@ -260,7 +260,7 @@ sudo bash maintenance.sh
 | `performance.php` | Heartbeat drosseln, Admin-Bar ausblenden, Author-Enumeration blockieren |
 | `maintenance-mode.php` | Maintenance Mode (Flag-Datei `/wp-content/.maintenance-active`) |
 | `eazyanalytics-pixel.php` | eazyanalytics-Tracking, sobald das Provisioning Pixel-Host + Key als Optionen gesetzt hat; vom Cookie-Consent (Kategorie `analytics`) bis zum Opt-in blockiert |
-| `digital-checkout.php` | Widerrufsrecht-Checkbox bei WooCommerce (nur wenn downloadbare Produkte im Warenkorb) |
+| `digital-checkout.php` | Widerrufsrecht-Checkbox bei WooCommerce (nur wenn virtuelle oder downloadbare Produkte im Warenkorb) |
 
 ### WooCommerce (zusätzlich)
 - Land: Deutschland, Währung: EUR
@@ -269,7 +269,7 @@ sudo bash maintenance.sh
 - **Rechtliche Seiten** automatisch angelegt: Impressum, Datenschutzerklärung, AGB, Widerrufsbelehrung, Lieferung & Download
 - AGB als Terms-Page, Datenschutz als Privacy-Page zugewiesen
 - **E-Mail-Absender**: Shop-Name + `noreply@domain.de` + Footer mit Impressum-Link
-- **Widerrufsrecht-Checkbox** beim Checkout (§ 356 Abs. 5 BGB) — nur bei digitalen Produkten, server-seitig validiert, Zustimmung mit Zeitstempel in Bestellung gespeichert
+- **Widerrufsrecht-Checkbox** beim Checkout (§ 356 Abs. 5 BGB) — nur bei digitalen (virtuellen oder downloadbaren) Produkten, server-seitig validiert, Zustimmung mit Zeitstempel in Bestellung gespeichert
 - **Button-Lösung** (§ 312j Abs. 3 BGB): Bestell-Button = „Zahlungspflichtig bestellen" (via `digital-checkout.php`, anpassbar)
 - **AGB-Checkbox** am Checkout automatisch (WooCommerce zeigt sie, da AGB als Terms-Page gesetzt)
 - **Kein WooCommerce Germanized** — Rechtskonformität wird nativ + per mu-Plugin gelöst. (Grundpreise/PAngV bei Digital-Produkten nicht pflichtig.)
