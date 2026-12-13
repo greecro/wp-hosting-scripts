@@ -845,17 +845,31 @@ if [[ "$SITE_TYPE" == "woocommerce" ]]; then
 
     # Payment Gateways — nur Plugin-Install + Aktivierung; API-Keys je Shop manuell
     info "Payment Gateways werden installiert (API-Keys je Shop manuell konfigurieren)..."
-    for PG_SLUG in \
-        mollie-payments-for-woocommerce \
-        woocommerce-paypal-payments \
-        woocommerce-gateway-stripe \
-        woocommerce-gateway-amazon-payments-advanced; do
+    PAYMENT_GATEWAYS=(
+        mollie-payments-for-woocommerce
+        woocommerce-paypal-payments
+        woocommerce-gateway-stripe
+        woocommerce-gateway-amazon-payments-advanced
+    )
+    for PG_SLUG in "${PAYMENT_GATEWAYS[@]}"; do
         if sudo -u "$SYSTEM_USER" wp plugin install "$PG_SLUG" --activate --path="$SITE_PATH" --allow-root 2>/dev/null; then
             log "Payment Gateway: ${PG_SLUG}"
         else
             warn "Payment Gateway ${PG_SLUG} fehlgeschlagen (Slug prüfen / WP-Repo erreichbar?)"
         fi
     done
+    # Am Zustand prüfen, nicht am Exit-Code (WPHO-34): ein Gateway kann sich installieren, aber
+    # bei der Aktivierung still scheitern (fehlende Abhängigkeit, Fatal im Plugin) — dann fehlt
+    # die Zahlart im Checkout, ohne dass es jemand merkt. Laut warnen, nicht abbrechen.
+    PG_INACTIVE=()
+    for PG_SLUG in "${PAYMENT_GATEWAYS[@]}"; do
+        sudo -u "$SYSTEM_USER" wp plugin is-active "$PG_SLUG" --path="$SITE_PATH" 2>/dev/null || PG_INACTIVE+=("$PG_SLUG")
+    done
+    if (( ${#PG_INACTIVE[@]} > 0 )); then
+        warn "${RED}${BOLD}Payment Gateway(s) NICHT aktiv: ${PG_INACTIVE[*]}${NC} — im WP-Admin prüfen und aktivieren, sonst fehlt die Zahlart im Checkout!"
+    else
+        log "Payment Gateways aktiv geprüft (${#PAYMENT_GATEWAYS[@]}/${#PAYMENT_GATEWAYS[@]})"
+    fi
 
     # ── Produktfeeds (Lean-Architektur: PFM für ALLE Feeds, PMW für alle Pixel) ──
     # Product Feed Manager (Free): erzeugt JEDEN Katalog/Feed — Google (Content-API-
