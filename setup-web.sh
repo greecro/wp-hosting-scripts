@@ -559,7 +559,7 @@ map $http_accept $webp_suffix {
 WEBPEOF
 log "Nginx WebP-Serving konfiguriert"
 
-# Real-IP: NPM + Cloudflare IP-Ranges (dynamisch von cloudflare.com)
+# Real-IP: vorgelagerter Reverse-Proxy + Cloudflare IP-Ranges (dynamisch von cloudflare.com)
 # Mit real_ip_recursive entfernt Nginx die vertrauenswürdigen IPs aus
 # X-Forwarded-For von hinten → übrig bleibt die echte Besucher-IP,
 # die dann für Rate-Limiting und Logs verwendet wird.
@@ -974,11 +974,11 @@ for SRC in "${SSH_SRCS[@]}"; do ufw allow from "$SRC" to any port 22 proto tcp; 
 # HTTP nur vom Reverse-Proxy (Caddy) — Traffic kommt immer über Cloudflare→Caddy;
 # direkter :80-Zugriff würde CrowdSec/WAF umgehen.
 ufw allow from "$NPM_IP" to any port 80
-# phpMyAdmin + Filebrowser nur vom NPM erreichbar
+# phpMyAdmin + Filebrowser nur vom vorgelagerten Reverse-Proxy erreichbar
 ufw allow from "$NPM_IP" to any port 8080
 ufw allow from "$NPM_IP" to any port 8090
 ufw --force enable
-log "Firewall konfiguriert (22 aus ${SSH_ALLOW_FROM} | 80+8080+8090 nur von NPM: ${NPM_IP})"
+log "Firewall konfiguriert (22 aus ${SSH_ALLOW_FROM} | 80+8080+8090 nur vom Reverse-Proxy: ${NPM_IP})"
 
 # ── Verzeichnisstruktur ───────────────────────────────────────────────────
 mkdir -p /var/www
@@ -1269,7 +1269,7 @@ cat > /usr/local/bin/ssl-monitor.sh <<'SSLEOF'
 #!/bin/bash
 # SSL Certificate Monitor — alle 6 Stunden via Cron
 # Nur Alert wenn Zertifikat-Erneuerung fehlgeschlagen ist (< 2 Tage).
-# Optimiert für NPMplus mit Let's Encrypt Short-Lived Certificates (6 Tage).
+# Optimiert für Short-Lived Certificates am vorgelagerten Reverse-Proxy (Let's Encrypt, 6 Tage).
 set -euo pipefail
 
 [[ -r /usr/local/lib/wp-hosting-notify.sh ]] || exit 0
@@ -1309,7 +1309,7 @@ for cred_file in "${SITES_DIR}"/*.txt; do
     if [[ $days_left -le $CRIT_DAYS ]]; then
         # Nur alert wenn noch nicht gemeldet (kein Spam alle 6h)
         [[ "$last" != "crit" ]] && \
-            send_webhook "down" "🔴" "SSL Erneuerung fehlgeschlagen: ${domain} | Läuft ab in ${days_left} Tag(en) — sofort NPMplus prüfen!"
+            send_webhook "down" "🔴" "SSL Erneuerung fehlgeschlagen: ${domain} | Läuft ab in ${days_left} Tag(en) — sofort Reverse-Proxy prüfen!"
         echo "crit" > "$state_file"
     else
         # Recovery: Zertifikat wurde erfolgreich erneuert
@@ -1507,6 +1507,6 @@ echo ""
 echo -e "${YELLOW}  → phpMyAdmin- und Filebrowser-Passwort notieren!${NC}"
 [[ -n "${SEOPRESS_KEY:-}" ]] && \
     echo -e "${YELLOW}  → SEOpress Pro ZIP hochladen: scp wp-seopress-pro-*.zip root@$(hostname -I | awk '{print $1}'):/etc/wp-hosting/plugins/seopress-pro.zip${NC}"
-echo -e "${YELLOW}  → NPM Proxy-Hosts für Port 8080, 8090 und 19999 anlegen.${NC}"
+echo -e "${YELLOW}  → Am vorgelagerten Reverse-Proxy Hosts für Port 8080 (phpMyAdmin) und 8090 (Filebrowser) anlegen.${NC}"
 echo -e "${YELLOW}  → Slack-Alerts aktiv (Backup/Disk/SSL), sofern SLACK_WEBHOOK_URL gesetzt war.${NC}"
 echo ""

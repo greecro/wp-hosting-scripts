@@ -19,7 +19,7 @@ DB_ADMIN_PASS=CHANGE_ME
 # ── WordPress-Standard-Admin (Pflicht) ──
 WP_ADMIN_EMAIL=admin@deine-domain.de
 
-# ── NPM / Real-IP (optional; leer = Auto-Detect interaktiv bzw. 127.0.0.1) ──
+# ── Reverse-Proxy / Real-IP (Name NPM_IP aus Kompatibilität; leer = interaktiv bzw. 127.0.0.1) ──
 NPM_IP=192.168.1.50
 
 # ── SSH-Quellen (Pflicht, kommagetrennt): nur von hier ist Port 22 offen (Admin-Netz, Fernzugang) ──

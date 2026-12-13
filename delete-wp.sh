@@ -39,6 +39,8 @@ echo ""
 read -rp "Domain der zu löschenden Site: " DOMAIN
 DOMAIN=$(echo "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's/^www\.//')
 [[ -z "$DOMAIN" ]] && err "Domain darf nicht leer sein."
+# Aus der Domain werden rm -rf-Pfade gebildet: keine Schrägstriche, kein "..".
+[[ "$DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*$ && "$DOMAIN" != *..* ]] || err "Ungültige Domain: ${DOMAIN}"
 
 CRED_FILE="${SITES_DIR}/${DOMAIN}.txt"
 [[ ! -f "$CRED_FILE" ]] && err "Site '${DOMAIN}' nicht gefunden."
@@ -50,6 +52,7 @@ DB_USER=$(grep "^DB-User:" "$CRED_FILE" | awk '{print $2}')
 DOMAIN_SAFE="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-12)_$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sha256sum | cut -c1-8)"
 SYSTEM_USER="wp_${DOMAIN_SAFE}"
 SITE_PATH="/var/www/${DOMAIN}"
+MEDIA_DIR="/etc/wp-hosting/media/${DOMAIN}"   # Logo/Favicon-Sync (sync-media.sh)
 
 echo ""
 echo -e "${RED}${BOLD}ACHTUNG — folgende Daten werden unwiderruflich gelöscht:${NC}"
@@ -59,6 +62,7 @@ echo -e "  DB-User:       ${BOLD}${DB_USER}${NC}"
 echo -e "  System-User:   ${BOLD}${SYSTEM_USER}${NC}"
 echo -e "  Nginx-Vhost:   ${BOLD}/etc/nginx/sites-available/${DOMAIN}${NC}"
 echo -e "  PHP-FPM-Pool:  ${BOLD}/etc/php/8.3/fpm/pool.d/${DOMAIN}.conf${NC}"
+[[ -d "$MEDIA_DIR" ]] && echo -e "  Medienordner:  ${BOLD}${MEDIA_DIR}${NC}"
 echo ""
 read -rp "Domain zur Bestätigung nochmal eingeben: " CONFIRM_DOMAIN
 [[ "$CONFIRM_DOMAIN" != "$DOMAIN" ]] && err "Eingabe stimmt nicht überein — abgebrochen."
@@ -144,6 +148,13 @@ rm -f "/var/log/nginx/${DOMAIN}.error.log"
 # ── SSL-Monitor-State entfernen ───────────────────────────────────────────
 rm -f "/var/lib/wp-hosting/ssl-state/${DOMAIN}"
 
+# ── Medienordner (sync-media.sh) ──────────────────────────────────────────
+# Oben mit bestätigt. Nur genau dieser Unterordner, Domain ist durch die Cred-Datei belegt.
+if [[ -d "$MEDIA_DIR" && -n "$DOMAIN" && "$MEDIA_DIR" == /etc/wp-hosting/media/?* ]]; then
+    rm -rf -- "$MEDIA_DIR"
+    log "Medienordner entfernt: ${MEDIA_DIR}"
+fi
+
 # ── Credentials-Datei archivieren ─────────────────────────────────────────
 mkdir -p /etc/wp-hosting/deleted
 mv "$CRED_FILE" "/etc/wp-hosting/deleted/${DOMAIN}.$(date +%Y%m%d%H%M).txt"
@@ -154,6 +165,14 @@ echo -e "${BOLD}╔════════════════════�
 echo -e "║   Site entfernt ✓                            ║"
 echo -e "╚══════════════════════════════════════════════╝${NC}"
 echo ""
-echo -e "  ${DOMAIN} wurde vollständig entfernt."
-echo -e "${YELLOW}  → NPM Proxy-Host für ${DOMAIN} manuell löschen.${NC}"
+echo -e "  ${DOMAIN} wurde auf dieser VM entfernt."
+echo ""
+echo -e "${YELLOW}  Nicht von diesem Script abgeräumt — manuell bzw. über das Provisioning entfernen:${NC}"
+echo -e "${YELLOW}  → Host-Block für ${DOMAIN} (und www.) am vorgelagerten Reverse-Proxy${NC}"
+echo -e "${YELLOW}  → externer WP-Cron-Job (HTTP-Aufruf von wp-cron.php)${NC}"
+echo -e "${YELLOW}  → Uptime-Monitor der Domain${NC}"
+echo -e "${YELLOW}  → DNS-Einträge und Analytics-/Tracking-Property, falls die Domain ganz aufgegeben wird${NC}"
+if [[ -d "$MEDIA_DIR" ]]; then
+    echo -e "${YELLOW}  → Medienordner ${MEDIA_DIR} konnte nicht entfernt werden${NC}"
+fi
 echo ""
