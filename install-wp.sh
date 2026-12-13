@@ -445,12 +445,17 @@ server {
         include fastcgi_params;
 
         fastcgi_cache            WPCACHE;
-        fastcgi_cache_valid      200 301 302 1h;
+        # Nur 200er cachen: TLS endet am vorgelagerten Proxy; ein interner http-Request ohne
+        # X-Forwarded-Proto bekommt von WordPress einen 301 auf https, der sonst eine Stunde
+        # lang allen Besuchern ausgeliefert wuerde (Redirect-Schleife) (WPHO-30).
+        fastcgi_cache_valid      200 1h;
         fastcgi_cache_use_stale  error timeout updating http_500;
         fastcgi_cache_lock       on;
         fastcgi_cache_bypass     \$skip_cache;
         fastcgi_no_cache         \$skip_cache;
-        fastcgi_cache_key        "\$scheme\$request_method\$host\$request_uri";
+        # X-Forwarded-Proto im Key: http- und https-Antworten (Asset-URLs, Canonicals) nie vermischen (WPHO-30).
+        # Format wird von maintenance.sh beim Purge ausgewertet (Zeile "KEY: " im Cache-Eintrag).
+        fastcgi_cache_key        "\$scheme\$http_x_forwarded_proto\$request_method\$host\$request_uri";
         add_header               X-FastCGI-Cache \$upstream_cache_status;
     }
 

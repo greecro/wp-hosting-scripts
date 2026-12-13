@@ -328,10 +328,10 @@ server {
         fastcgi_pass unix:${SOCK};
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
         include fastcgi_params;
-        fastcgi_cache WPCACHE; fastcgi_cache_valid 200 301 302 1h;
+        fastcgi_cache WPCACHE; fastcgi_cache_valid 200 1h;   # nur 200er, keine Redirects (WPHO-30)
         fastcgi_cache_use_stale error timeout updating http_500;
         fastcgi_cache_lock on; fastcgi_cache_bypass \$skip_cache; fastcgi_no_cache \$skip_cache;
-        fastcgi_cache_key "\$scheme\$request_method\$host\$request_uri";
+        fastcgi_cache_key "\$scheme\$http_x_forwarded_proto\$request_method\$host\$request_uri";
         add_header X-FastCGI-Cache \$upstream_cache_status;
     }
 
