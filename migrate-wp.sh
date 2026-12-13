@@ -480,6 +480,8 @@ chown "${SYSTEM_USER}:${SYSTEM_USER}" "${SITE_PATH}/wp-content/mu-plugins/mainte
 # leert bei einem Marker nur den FastCGI-Cache dieser Domain (setup-web.sh richtet ihn ein).
 install -d -m 755 -o root -g root /var/lib/wp-cache-purge
 install -d -m 700 -o "${SYSTEM_USER}" -g "${SYSTEM_USER}" "/var/lib/wp-cache-purge/${DOMAIN}"
+[[ -f /etc/systemd/system/wp-cache-purge@.path ]] && { systemctl enable --now "wp-cache-purge@${DOMAIN}.path" >/dev/null 2>&1 \
+    || warn "wp-cache-purge@${DOMAIN}.path ließ sich nicht starten (Watchdog versucht es alle 5 min)"; }
 if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
     install -D -m 640 -o "${SYSTEM_USER}" -g "${SYSTEM_USER}" /usr/local/lib/wp-hosting/cache-purge-marker.php \
         "${SITE_PATH}/wp-content/mu-plugins/cache-purge-marker.php"

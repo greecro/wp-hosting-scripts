@@ -156,6 +156,7 @@ rm -f "/var/log/nginx/${DOMAIN}.error.log"
 
 # ── Cache-Purge-Spool (WHS-26) ────────────────────────────────────────────
 # Nur genau dieser Ordner; DOMAIN ist oben gegen die Regex geprüft und durch die Site-Datei belegt.
+systemctl disable --now "wp-cache-purge@${DOMAIN}.path" >/dev/null 2>&1 || true
 if [[ -n "$DOMAIN" && -d "/var/lib/wp-cache-purge/${DOMAIN}" && ! -L "/var/lib/wp-cache-purge/${DOMAIN}" ]]; then
     rm -rf --one-file-system -- "/var/lib/wp-cache-purge/${DOMAIN}"
     log "Cache-Purge-Spool entfernt"

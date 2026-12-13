@@ -98,6 +98,8 @@ log "Dateien kopiert: ${SRC_PATH} → ${DST_PATH}"
 # leert bei einem Marker nur den FastCGI-Cache dieser Domain (setup-web.sh richtet ihn ein).
 install -d -m 755 -o root -g root /var/lib/wp-cache-purge
 install -d -m 700 -o "${DST_SYSTEM_USER}" -g "${DST_SYSTEM_USER}" "/var/lib/wp-cache-purge/${DST_DOMAIN}"
+[[ -f /etc/systemd/system/wp-cache-purge@.path ]] && { systemctl enable --now "wp-cache-purge@${DST_DOMAIN}.path" >/dev/null 2>&1 \
+    || warn "wp-cache-purge@${DST_DOMAIN}.path ließ sich nicht starten (Watchdog versucht es alle 5 min)"; }
 if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
     install -D -m 640 -o "${DST_SYSTEM_USER}" -g "${DST_SYSTEM_USER}" /usr/local/lib/wp-hosting/cache-purge-marker.php \
         "${DST_PATH}/wp-content/mu-plugins/cache-purge-marker.php"

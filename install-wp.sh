@@ -1175,8 +1175,12 @@ install -d -m 700 -o "$SYSTEM_USER" -g "$SYSTEM_USER" "/var/lib/wp-cache-purge/$
 if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
     install -m 640 -o "$SYSTEM_USER" -g "$SYSTEM_USER" /usr/local/lib/wp-hosting/cache-purge-marker.php \
         "${SITE_PATH}/wp-content/mu-plugins/cache-purge-marker.php"
-    systemctl is-active --quiet wp-cache-purge.path 2>/dev/null \
-        || warn "wp-cache-purge.path nicht aktiv — Cache-Purge greift erst nach setup-web.sh"
+    if [[ -f /etc/systemd/system/wp-cache-purge@.path ]]; then
+        systemctl enable --now "wp-cache-purge@${DOMAIN}.path" >/dev/null 2>&1 \
+            || warn "wp-cache-purge@${DOMAIN}.path ließ sich nicht starten (der Watchdog versucht es alle 5 min)"
+    else
+        warn "wp-cache-purge@.path fehlt — Cache-Purge greift erst nach setup-web.sh"
+    fi
 else
     warn "cache-purge-marker.php fehlt (setup-web.sh nicht aktuell) — Seitenänderungen erst nach Cache-Ablauf sichtbar"
 fi

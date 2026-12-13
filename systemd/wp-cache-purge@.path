@@ -1,0 +1,18 @@
+# Startet wp-cache-purge.service, sobald die Site <domain> ihren Purge-Marker legt (WHS-26).
+# Eine Instanz je Site: wp-cache-purge@<domain>.path. Bewusst kein PathExistsGlob mit
+# Platzhalter im Ordnerteil (…/*/purge): den kann systemd nicht per inotify beobachten, er
+# greift nur beim Start der Unit. Hier wird der existierende Ordner der Site beobachtet.
+# Der Dienst entfernt jeden Marker; danach prüft die Path-Unit erneut.
+# Aktiviert von install-wp.sh/clone-site.sh/migrate-wp.sh, zurückgeholt vom Watchdog.
+[Unit]
+Description=FastCGI-Cache-Purge für %i (Marker-Spool)
+StartLimitIntervalSec=0
+
+[Path]
+PathExists=/var/lib/wp-cache-purge/%i/purge
+Unit=wp-cache-purge.service
+# Keine Trigger-Grenze (systemd ≥ 250): die Rate begrenzt der Dienst selbst (Lauf + 1 s).
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target

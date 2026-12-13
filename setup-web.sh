@@ -1234,29 +1234,30 @@ fi
 # www-data (nginx legt 0600/0700 an), PHP läuft je Site als eigener User — PHP kann ihn also
 # nicht selbst leeren. Das mu-plugin cache-purge-marker.php legt einen Marker in
 # /var/lib/wp-cache-purge/<domain>/ (Ordner gehört dem Site-User, angelegt von install-wp.sh),
-# wp-cache-purge.path startet darauf den Root-Dienst, der nur diese Domain leert.
+# wp-cache-purge@<domain>.path startet darauf den Root-Dienst, der nur diese Domain leert.
 # Die Lib nutzt auch maintenance.sh (unten) — deshalb vor dessen Installation.
 _sd="$(dirname "$0")"
 if [[ -f "${_sd}/wp-cache-purge.sh" && -f "${_sd}/cache-purge-lib.sh" && -f "${_sd}/cache-purge-marker.php" \
-      && -f "${_sd}/systemd/wp-cache-purge.path" && -f "${_sd}/systemd/wp-cache-purge.service" \
+      && -f "${_sd}/systemd/wp-cache-purge@.path" && -f "${_sd}/systemd/wp-cache-purge.service" \
       && -f "${_sd}/systemd/wp-cache-purge-watchdog.service" && -f "${_sd}/systemd/wp-cache-purge-watchdog.timer" ]]; then
     install -D -m 644 -o root -g root "${_sd}/cache-purge-lib.sh"      /usr/local/lib/wp-hosting/cache-purge-lib.sh
     install -D -m 644 -o root -g root "${_sd}/cache-purge-marker.php"  /usr/local/lib/wp-hosting/cache-purge-marker.php
     install -D -m 700 -o root -g root "${_sd}/wp-cache-purge.sh"       /usr/local/sbin/wp-cache-purge.sh
-    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.path"    /etc/systemd/system/wp-cache-purge.path
+    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge@.path"   /etc/systemd/system/wp-cache-purge@.path
     install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.service" /etc/systemd/system/wp-cache-purge.service
     install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge-watchdog.service" /etc/systemd/system/wp-cache-purge-watchdog.service
     install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge-watchdog.timer"   /etc/systemd/system/wp-cache-purge-watchdog.timer
     install -d -m 755 -o root -g root /var/lib/wp-cache-purge
-    systemctl daemon-reload
-    systemctl enable --now wp-cache-purge.path >/dev/null 2>&1 || warn "wp-cache-purge.path ließ sich nicht starten"
-    # Selbstheilung: holt die Path-Unit zurück, falls sie in einen Fehlerzustand fällt
-    systemctl enable --now wp-cache-purge-watchdog.timer >/dev/null 2>&1 || warn "wp-cache-purge-watchdog.timer ließ sich nicht starten"
-    if systemctl is-active --quiet wp-cache-purge.path; then
-        log "Cache-Purge je Site eingerichtet (wp-cache-purge.path aktiv, Spool /var/lib/wp-cache-purge)"
-    else
-        warn "wp-cache-purge.path nicht aktiv — systemctl status wp-cache-purge.path"
+    # Vorgänger mit PathExistsGlob (griff nur beim Start, nicht bei neuen Markern) entfernen
+    if [[ -f /etc/systemd/system/wp-cache-purge.path ]]; then
+        systemctl disable --now wp-cache-purge.path >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/wp-cache-purge.path
     fi
+    systemctl daemon-reload
+    # Watchdog: startet je Site wp-cache-purge@<domain>.path und holt sie nach Fehlern zurück
+    systemctl enable --now wp-cache-purge-watchdog.timer >/dev/null 2>&1 || warn "wp-cache-purge-watchdog.timer ließ sich nicht starten"
+    /usr/local/sbin/wp-cache-purge.sh --watchdog >/dev/null 2>&1 || true
+    log "Cache-Purge je Site eingerichtet (wp-cache-purge@<domain>.path, Spool /var/lib/wp-cache-purge)"
 else
     warn "Cache-Purge-Dateien fehlen neben setup-web.sh — Seitenänderungen erscheinen erst nach Cache-Ablauf (1 h)"
 fi

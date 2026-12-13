@@ -1,6 +1,6 @@
-# Prüft alle 5 Minuten, ob wp-cache-purge.path läuft (WHS-26).
+# Prüft alle 5 Minuten, ob die Instanzen wp-cache-purge@<domain>.path laufen (WHS-26).
 [Unit]
-Description=Watchdog-Takt für wp-cache-purge.path
+Description=Watchdog-Takt für wp-cache-purge@*.path
 
 [Timer]
 # Kalenderzeit statt OnBootSec/OnUnitActiveSec: läuft auch an, wenn der Timer lange

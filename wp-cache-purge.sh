@@ -2,13 +2,13 @@
 # wp-cache-purge.sh — leert den FastCGI-Cache einer Site, wenn ihr mu-plugin einen Marker legt (WHS-26).
 #
 # Ablauf: Das mu-plugin cache-purge-marker.php (läuft als Site-User) legt bei Inhaltsänderungen
-# /var/lib/wp-cache-purge/<domain>/purge an. wp-cache-purge.path startet daraufhin diesen
+# /var/lib/wp-cache-purge/<domain>/purge an. wp-cache-purge@<domain>.path startet daraufhin diesen
 # Dienst als root. Er nimmt aus dem Marker NICHTS außer seiner Existenz: Domain = Ordnername,
 # geprüft gegen Regex, Allowlist (/etc/wp-hosting/sites/<domain>.txt) und Besitzer
 # (= System-User aus der Site-Datei). Der Inhalt wird nie gelesen.
 #
 # Jeder gefundene Marker wird in jedem Fall entfernt, auch bei Ablehnung oder Fehler — sonst
-# triggerte PathExistsGlob endlos. Exit immer 0; Probleme gehen per logger ins Journal.
+# triggerte die Path-Unit endlos. Exit immer 0; Probleme gehen per logger ins Journal.
 #
 # Installiert von setup-web.sh nach /usr/local/sbin/wp-cache-purge.sh.
 set -uo pipefail
@@ -18,6 +18,30 @@ SITES_DIR="${WPH_SITES_DIR:-/etc/wp-hosting/sites}"
 LIB="${WPH_CACHE_LIB:-/usr/local/lib/wp-hosting/cache-purge-lib.sh}"
 
 say() { logger -t wp-cache-purge -- "$1" 2>/dev/null || true; echo "$1"; }
+
+# --watchdog (wp-cache-purge-watchdog.service): je gültigem Spool-Ordner die Instanz
+# wp-cache-purge@<domain>.path sicherstellen; Fehlerzustand des Dienstes zurücksetzen.
+# Domain-Regex wie unten — der Name landet als Instanz in systemctl (kein Escaping nötig,
+# erlaubt sind nur a-z 0-9 . -).
+if [[ "${1:-}" == "--watchdog" ]]; then
+    if [[ "$(systemctl is-failed wp-cache-purge.service 2>/dev/null)" == failed ]]; then
+        say "Watchdog: wp-cache-purge.service im Fehlerzustand — reset-failed"
+        systemctl reset-failed wp-cache-purge.service 2>/dev/null || true
+    fi
+    [[ -d "$SPOOL" && ! -L "$SPOOL" ]] || exit 0
+    shopt -s nullglob
+    for d in "$SPOOL"/*/; do
+        d="${d%/}"; dom="${d##*/}"
+        [[ ! -L "$d" && "$dom" =~ ^[a-z0-9][a-z0-9.-]*$ && "$dom" != *..* ]] || continue
+        [[ -f "${SITES_DIR}/${dom}.txt" ]] || continue
+        u="wp-cache-purge@${dom}.path"
+        systemctl is-active --quiet "$u" && continue
+        say "Watchdog: ${u} nicht aktiv ($(systemctl is-active "$u" 2>/dev/null)) — reset-failed und Start"
+        systemctl reset-failed "$u" 2>/dev/null || true
+        systemctl enable --now "$u" >/dev/null 2>&1 || say "FEHLER: Watchdog: ${u} ließ sich nicht starten"
+    done
+    exit 0
+fi
 
 if [[ ! -r "$LIB" ]]; then
     say "FEHLER: ${LIB} fehlt — Marker werden verworfen, kein Purge"
@@ -51,7 +75,7 @@ drop_marker() {
 }
 
 # Marker, der sich nicht entfernen lässt: Ordner beiseite stellen (.quarantine-…, der Glob der
-# Path-Unit trifft keine Punkt-Ordner) — sonst Dauerschleife. Die Site hat dann keinen Purge,
+# Watchdog übergeht Punkt-Ordner) — sonst Dauerschleife. Die Site hat dann keinen Purge,
 # bis ein Admin den Ordner prüft und neu anlegt (install -d -m 700 -o <user>).
 quarantine() {
     local d="$1" dom="$2" q

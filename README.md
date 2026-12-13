@@ -578,7 +578,9 @@ Stattdessen:
 1. Das mu-plugin `cache-purge-marker.php` legt bei Inhaltsänderungen (Beiträge, Seiten,
    Produkte, Lagerbestand, Kommentare, Menüs, Widgets, Customizer, Theme) am Ende des Requests
    einmal `/var/lib/wp-cache-purge/<domain>/purge` an. Bestellungen und Revisionen zählen nicht.
-2. `wp-cache-purge.path` (systemd, `PathExistsGlob`) startet `wp-cache-purge.service` als root.
+2. Je Site beobachtet `wp-cache-purge@<domain>.path` (systemd, `PathExists`) diesen Marker und startet
+   `wp-cache-purge.service` als root. Kein `PathExistsGlob` auf `…/*/purge`: einen Platzhalter im
+   Ordnerteil beobachtet systemd nicht per inotify, er greift nur beim Start der Unit.
 3. `/usr/local/sbin/wp-cache-purge.sh` nimmt aus dem Marker nur seine Existenz: Domain =
    Ordnername (Regex), Site-Datei `/etc/wp-hosting/sites/<domain>.txt` muss existieren, der Ordner
    muss dem `System-User:` daraus gehören, Marker und Ordner dürfen keine Symlinks sein. Dann
@@ -588,9 +590,10 @@ Stattdessen:
    ein Sticky-Bit des Site-Users nicht stört); lässt er sich trotzdem nicht entfernen, wandert der
    Ordner nach `/var/lib/wp-cache-purge/.quarantine-<domain>-<zeit>` und die Site hat bis zur
    Prüfung keinen Purge. Exit immer 0.
-4. Ohne Startgrenze (`StartLimitIntervalSec=0`, `TriggerLimitIntervalSec=0`); die Rate begrenzt
-   der Dienst selbst (1 s Pause je Lauf). `wp-cache-purge-watchdog.timer` prüft alle 5 Minuten,
-   ob die Path-Unit aktiv ist, und startet sie sonst neu (Meldung im Journal).
+4. Path-Units ohne Grenze (`TriggerLimitIntervalSec=0`), der Dienst mit großzügiger Startgrenze
+   (120 in 60 s, die Rate begrenzt er selbst mit 1 s Pause je Lauf). `wp-cache-purge-watchdog.timer`
+   (`wp-cache-purge.sh --watchdog`) startet alle 5 Minuten für jeden gültigen Spool-Ordner die
+   Instanz, falls sie nicht aktiv ist, und setzt einen Fehlerzustand zurück (Meldung im Journal).
 
 | Ort | Besitzer | Rechte | Angelegt von |
 |-----|----------|--------|--------------|
@@ -599,7 +602,7 @@ Stattdessen:
 | `wp-content/mu-plugins/cache-purge-marker.php` | Site-User | 0640 | dieselben, Vorlage `/usr/local/lib/wp-hosting/` |
 
 Prüfen: `journalctl -t wp-cache-purge -n 20` zeigt je Lauf Domain und Anzahl bzw. den Grund
-einer Ablehnung; `systemctl status wp-cache-purge.path wp-cache-purge-watchdog.timer`.
+einer Ablehnung; `systemctl list-units 'wp-cache-purge@*' wp-cache-purge-watchdog.timer`.
 PHP muss den Spool schreiben können: ein `open_basedir` im FPM-Pool müsste
 `/var/lib/wp-cache-purge/<domain>` enthalten (die Scripts setzen keinen). Der Dienst darf nur unter
 `/var/cache/nginx` und `/var/lib/wp-cache-purge` schreiben — wer `fastcgi_cache_path` woanders
