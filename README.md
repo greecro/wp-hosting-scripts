@@ -266,7 +266,7 @@ sudo bash maintenance.sh
 - Land: Deutschland, Währung: EUR
 - Gastbestellung aktiviert, Checkout-Login-Erinnerung aktiviert
 - Tracking, Marketplace-Vorschläge, Remote-Logging deaktiviert
-- **Rechtliche Seiten** automatisch angelegt: Impressum, Datenschutzerklärung, AGB, Widerrufsbelehrung, Lieferung & Download
+- **Rechtliche Seiten** automatisch als **Entwurf** angelegt: Impressum, Datenschutzerklärung, AGB, Widerrufsbelehrung, Lieferung & Download. Platzhaltertexte stehen so nie öffentlich; vor dem Livegang befüllen und veröffentlichen (bis dahin führen AGB-Link und Impressum-Link der Mail-Fußzeile ins Leere, der Link zur Widerrufsbelehrung an der Kasse fehlt)
 - AGB als Terms-Page, Datenschutz als Privacy-Page zugewiesen
 - **E-Mail-Absender**: Shop-Name + `noreply@domain.de` + Footer mit Impressum-Link
 - **Widerrufsrecht-Checkbox** beim Checkout (§ 356 Abs. 5 BGB) — nur bei digitalen (virtuellen oder downloadbaren) Produkten, server-seitig validiert, Zustimmung mit Zeitstempel in Bestellung gespeichert

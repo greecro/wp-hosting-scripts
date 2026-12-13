@@ -988,35 +988,40 @@ log "Bloat entfernt (Plugins, Themes, Demo-Inhalte, Pingbacks, Sicherheitsdateie
 
 # ── WooCommerce: Rechtliche Seiten (Digital-Only) ─────────────────────────
 if [[ "$SITE_TYPE" == "woocommerce" ]]; then
-    info "Rechtliche Seiten werden angelegt..."
+    info "Rechtliche Seiten werden als Entwurf angelegt..."
+    # Als Entwurf (WHS-13, Entscheidung 2026-12-13): Platzhaltertexte duerfen nie oeffentlich
+    # stehen. Die Optionen unten duerfen auf Entwuerfe zeigen: WooCommerce zeigt die AGB-Checkbox
+    # weiter an (Link fuehrt bis zur Veroeffentlichung ins Leere), get_privacy_policy_url() liefert
+    # fuer einen Entwurf nichts, Menueeintraege auf Entwuerfe blendet WordPress aus. Menues legt
+    # dieses Script keine an. Vor dem Livegang muessen die Seiten befuellt und veroeffentlicht sein.
 
     IMPRESSUM_ID=$(sudo -u "$SYSTEM_USER" wp post create \
         --post_type=page --post_title="Impressum" --post_name="impressum" \
-        --post_status=publish \
+        --post_status=draft \
         --post_content="<p><em>[Impressum-Text hier einfügen]</em></p><p>Empfehlung: <a href=\"https://www.it-recht-kanzlei.de\">IT-Recht Kanzlei</a></p>" \
         --porcelain --path="$SITE_PATH" --allow-root)
 
     DATENSCHUTZ_ID=$(sudo -u "$SYSTEM_USER" wp post create \
         --post_type=page --post_title="Datenschutzerklaerung" --post_name="datenschutz" \
-        --post_status=publish \
+        --post_status=draft \
         --post_content="<p><em>[Datenschutzerklärung hier einfügen]</em></p><p>Empfehlung: <a href=\"https://www.it-recht-kanzlei.de\">IT-Recht Kanzlei</a></p>" \
         --porcelain --path="$SITE_PATH" --allow-root)
 
     AGB_ID=$(sudo -u "$SYSTEM_USER" wp post create \
         --post_type=page --post_title="AGB" --post_name="agb" \
-        --post_status=publish \
+        --post_status=draft \
         --post_content="<p><em>[AGB hier einfügen]</em></p><p>Empfehlung: <a href=\"https://www.it-recht-kanzlei.de\">IT-Recht Kanzlei</a></p>" \
         --porcelain --path="$SITE_PATH" --allow-root)
 
     WIDERRUF_ID=$(sudo -u "$SYSTEM_USER" wp post create \
         --post_type=page --post_title="Widerrufsbelehrung" --post_name="widerrufsbelehrung" \
-        --post_status=publish \
+        --post_status=draft \
         --post_content="<p><em>[Widerrufsbelehrung fuer digitale Gueter hier einfuegen]</em></p><p>Hinweis: Bei digitalen Produkten erlischt das Widerrufsrecht mit Beginn der Ausfuehrung (Paragraph 356 Abs. 6 BGB).</p><p>Empfehlung: <a href=\"https://www.it-recht-kanzlei.de\">IT-Recht Kanzlei</a></p>" \
         --porcelain --path="$SITE_PATH" --allow-root)
 
     LIEFERUNG_ID=$(sudo -u "$SYSTEM_USER" wp post create \
         --post_type=page --post_title="Lieferung und Download" --post_name="lieferung" \
-        --post_status=publish \
+        --post_status=draft \
         --post_content="<p><em>[Lieferbedingungen fuer digitale Produkte hier einfuegen]</em></p><p>Digitale Produkte werden nach abgeschlossener Zahlung sofort per Download bereitgestellt.</p>" \
         --porcelain --path="$SITE_PATH" --allow-root)
 
@@ -1027,7 +1032,7 @@ if [[ "$SITE_TYPE" == "woocommerce" ]]; then
     # Versandkostenrechner im Warenkorb ausblenden (digital = kein Versand)
     sudo -u "$SYSTEM_USER" wp option update woocommerce_enable_shipping_calc "no" --path="$SITE_PATH" --allow-root 2>/dev/null || true
 
-    log "Rechtliche Seiten angelegt: Impressum (${IMPRESSUM_ID}), Datenschutz (${DATENSCHUTZ_ID}), AGB (${AGB_ID}), Widerruf (${WIDERRUF_ID}), Lieferung (${LIEFERUNG_ID})"
+    log "Rechtliche Seiten als ENTWURF angelegt: Impressum (${IMPRESSUM_ID}), Datenschutz (${DATENSCHUTZ_ID}), AGB (${AGB_ID}), Widerruf (${WIDERRUF_ID}), Lieferung (${LIEFERUNG_ID})"
 fi
 
 # ── Admin-Notices aufräumen ───────────────────────────────────────────────
@@ -1340,7 +1345,8 @@ add_action( 'woocommerce_review_order_before_submit', function () {
 
     $widerruf_url = '';
     $widerruf_page = get_page_by_path( 'widerrufsbelehrung' );
-    if ( $widerruf_page ) {
+    // get_page_by_path findet auch Entwuerfe; deren Link fuehrt Besucher ins Leere (WHS-13)
+    if ( $widerruf_page && 'publish' === $widerruf_page->post_status ) {
         $widerruf_url = get_permalink( $widerruf_page->ID );
     }
     ?>
@@ -2544,7 +2550,8 @@ echo -e "${YELLOW}     Auslesen: sudo cat ${CRED_FILE}${NC}"
 echo -e "${YELLOW}  → Site ist im Maintenance Mode — freischalten: sudo bash maintenance.sh${NC}"
 echo -e "${YELLOW}  → Endpunkt via provision-endpoint.sh einrichten (Caddy-Block + DNS + Cron + Matomo).${NC}"
 if [[ "$SITE_TYPE" == "woocommerce" ]]; then
-echo -e "${YELLOW}  → Rechtliche Texte befüllen (Impressum, Datenschutz, AGB, Widerruf):${NC}"
+echo -e "${YELLOW}  → Rechtliche Seiten sind ENTWÜRFE (Impressum, Datenschutz, AGB, Widerruf, Lieferung):${NC}"
+echo -e "${YELLOW}     befüllen und VOR dem Livegang veröffentlichen — sonst fehlen Impressum und AGB-Link.${NC}"
 echo -e "${YELLOW}     Empfehlung: https://www.it-recht-kanzlei.de (Digital-Paket)${NC}"
 fi
 echo ""
