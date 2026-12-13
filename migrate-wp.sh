@@ -379,11 +379,14 @@ if [[ -f "$FB_DB" ]] && command -v filebrowser &>/dev/null; then
     _fb_ok=false
     # Bewusste Abweichung: filebrowser nimmt das Passwort nur als argv entgegen (kein stdin,
     # kein env) — es ist für die Laufzeit des Aufrufs (< 1 s) in der Prozessliste sichtbar.
+    # Scope ist RELATIV zum Filebrowser-Root (/var/www, setup-web.sh): Filebrowser haengt ihn an
+    # den Root an. Ein absoluter Pfad ergab /var/www/var/www/<domain> — leerer Ordner, der
+    # User sah seine Site nicht (WHS-24).
     if filebrowser users add "$FB_USER" "$FB_PASS" \
-            --scope "$SITE_PATH" --database "$FB_DB" \
+            --scope "/${DOMAIN}" --database "$FB_DB" \
             --perm.create --perm.rename --perm.modify --perm.delete --perm.download >/dev/null 2>&1 \
        || filebrowser users update "$FB_USER" \
-            --password "$FB_PASS" --scope "$SITE_PATH" \
+            --password "$FB_PASS" --scope "/${DOMAIN}" \
             --database "$FB_DB" >/dev/null 2>&1; then
         filebrowser users ls --database "$FB_DB" 2>/dev/null \
             | awk '{print $2}' | grep -qxF "$FB_USER" && _fb_ok=true

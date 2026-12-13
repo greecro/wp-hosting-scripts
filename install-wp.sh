@@ -2350,8 +2350,11 @@ if [[ -f "$FB_DB" ]] && command -v filebrowser &>/dev/null; then
     FB_OK=false
     # Bewusste Abweichung: filebrowser nimmt das Passwort nur als argv entgegen (kein stdin,
     # kein env) — es ist für die Laufzeit des Aufrufs (< 1 s) in der Prozessliste sichtbar.
+    # Scope ist RELATIV zum Filebrowser-Root (/var/www, setup-web.sh): Filebrowser haengt ihn an
+    # den Root an. Ein absoluter Pfad ergab /var/www/var/www/<domain> — leerer Ordner, der
+    # User sah seine Site nicht (WHS-24).
     if filebrowser users add "$FB_USER" "$FB_PASS" \
-            --scope "$SITE_PATH" \
+            --scope "/${DOMAIN}" \
             --database "$FB_DB" \
             --perm.create \
             --perm.rename \
@@ -2360,7 +2363,7 @@ if [[ -f "$FB_DB" ]] && command -v filebrowser &>/dev/null; then
             --perm.download >/dev/null 2>&1 \
        || filebrowser users update "$FB_USER" \
             --password "$FB_PASS" \
-            --scope "$SITE_PATH" \
+            --scope "/${DOMAIN}" \
             --database "$FB_DB" >/dev/null 2>&1; then
         # Erfolg erst glauben, wenn der User wirklich in der Datenbank steht.
         if filebrowser users ls --database "$FB_DB" 2>/dev/null \
@@ -2375,7 +2378,7 @@ if [[ -f "$FB_DB" ]] && command -v filebrowser &>/dev/null; then
         log "Filebrowser User angelegt: ${FB_USER}"
     else
         warn "Filebrowser-User ${FB_USER} konnte NICHT angelegt werden (DB gesperrt?) — manuell nachholen:"
-        warn "  systemctl stop filebrowser && filebrowser users add <user> <pass> --scope ${SITE_PATH} --database ${FB_DB} && systemctl start filebrowser"
+        warn "  systemctl stop filebrowser && filebrowser users add <user> <pass> --scope /${DOMAIN} --database ${FB_DB} && systemctl start filebrowser"
         FB_PASS="n/a"
     fi
 else
