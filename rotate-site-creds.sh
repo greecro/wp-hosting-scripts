@@ -38,7 +38,7 @@ if [ "$DRY" = "--dry-run" ]; then echo "DRY-RUN: keine Aenderung"; exit 0; fi
 
 # Teilfehler ab hier sammeln statt still weiterzulaufen: am Ende Exit 4 mit Liste (Review WPHO-21)
 ERRORS=()
-# Filebrowser nach Abbruch immer wieder starten
+# Filebrowser nach Abbruch immer wieder starten (Trap wird unten um die Token-Datei erweitert)
 FB_WAS=$(systemctl is-active filebrowser || true)
 trap '[ "$FB_WAS" = active ] && systemctl start filebrowser >/dev/null 2>&1 || true' EXIT
 
@@ -55,15 +55,47 @@ r=$(WP_ADMIN_LOGIN="$AU" WP_NEW_PASS="$NEW_ADMIN" sudo -u "$SU" --preserve-env=W
   wp --path="$P" eval 'echo wp_check_password(getenv("WP_NEW_PASS"), get_user_by("login", getenv("WP_ADMIN_LOGIN"))->user_pass) ? "OK" : "FAIL";' 2>/dev/null || echo FAIL)
 echo "admin-pass: $r"; [ "$r" = OK ] || exit 2
 
-# 3) Filebrowser: CLI kennt nur --password (argv, Bestandsmuster aus install-wp.sh); Dienst muss stehen
-[ "$FB_WAS" = active ] && systemctl stop filebrowser
+# 3) Filebrowser. Bevorzugt über die HTTP-API: neues Passwort nur im Request-Body per stdin,
+#    Admin-Token nur in einer Header-Datei auf tmpfs — nichts davon in argv/ps (Review WPHO-21).
+#    Die CLI kennt das Passwort nur als --password (argv, kein stdin, keine Env-Variable — im
+#    Quelltext cmd/users_update.go geprüft); sie bleibt Rückfall, wenn kein Admin-Passwort in
+#    /etc/wp-hosting/config steht (VMs vor dessen Ablage) oder der Dienst nicht läuft.
+FB_URL="http://127.0.0.1:8090"
+FB_HDR=""
+trap '[ "$FB_WAS" = active ] && systemctl start filebrowser >/dev/null 2>&1 || true; [ -n "$FB_HDR" ] && { shred -u "$FB_HDR" 2>/dev/null || rm -f "$FB_HDR"; } || true' EXIT
+fb_api_set() {  # 0 = gesetzt, 1 = API-Fehler, 2 = API nicht nutzbar (Rückfall CLI)
+  local adm tok id code
+  [ "$FB_WAS" = active ] && command -v jq >/dev/null && command -v curl >/dev/null || return 2
+  adm=$(sed -n 's/^FB_ADMIN_PASS=//p' /etc/wp-hosting/config 2>/dev/null | sed -n '1p')   # nur dieser Schlüssel
+  [[ "$adm" =~ ^[A-Za-z0-9]{12,}$ ]] || return 2
+  tok=$(printf '{"username":"admin","password":"%s"}' "$adm" \
+        | curl -sf -H 'Content-Type: application/json' -X POST --data-binary @- "$FB_URL/api/login") || return 2
+  [ -n "$tok" ] || return 2
+  FB_HDR=$(umask 077; mktemp /dev/shm/fb-auth.XXXXXX)
+  printf 'X-Auth: %s\n' "$tok" > "$FB_HDR"
+  id=$(curl -sf -H @"$FB_HDR" "$FB_URL/api/users" | jq -r --arg u "$FBU" '.[] | select(.username == $u) | .id') || return 1
+  [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  code=$(printf '{"what":"user","which":["password"],"current_password":"%s","data":{"id":%s,"password":"%s"}}' "$adm" "$id" "$NEW_FB" \
+        | curl -s -o /dev/null -w '%{http_code}' -H @"$FB_HDR" -H 'Content-Type: application/json' \
+               -X PUT --data-binary @- "$FB_URL/api/users/$id") || true
+  [ "$code" = 200 ] || return 1
+}
 FB_OK=false
-if filebrowser users update "$FBU" --password "$NEW_FB" -c /etc/filebrowser/settings.json -d /etc/filebrowser/database.db >/dev/null 2>&1; then
-  echo "fb-pass: gesetzt"; FB_OK=true
+set +e; fb_api_set; rc=$?; set -e
+if [ "$rc" = 0 ]; then
+  echo "fb-pass: gesetzt (API)"; FB_OK=true
+elif [ "$rc" = 1 ]; then
+  echo "fb-pass: FAIL (API)"; ERRORS+=("filebrowser-update")
 else
-  echo "fb-pass: FAIL (update)"; ERRORS+=("filebrowser-update")
+  echo "fb-pass: API nicht nutzbar — Rückfall CLI (Passwort < 1 s in argv sichtbar)"
+  [ "$FB_WAS" = active ] && systemctl stop filebrowser
+  if filebrowser users update "$FBU" --password "$NEW_FB" -c /etc/filebrowser/settings.json -d /etc/filebrowser/database.db >/dev/null 2>&1; then
+    echo "fb-pass: gesetzt (CLI)"; FB_OK=true
+  else
+    echo "fb-pass: FAIL (update)"; ERRORS+=("filebrowser-update")
+  fi
+  [ "$FB_WAS" = active ] && systemctl start filebrowser && sleep 2
 fi
-[ "$FB_WAS" = active ] && systemctl start filebrowser && sleep 2
 if $FB_OK; then
   code=$(printf '{"username":"%s","password":"%s"}' "$FBU" "$NEW_FB" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST --data-binary @- http://127.0.0.1:8090/api/login || true)
   if [ "$code" = 200 ]; then echo "fb-login: OK (200)"; else echo "fb-login: FAIL ($code)"; ERRORS+=("filebrowser-login"); fi

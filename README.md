@@ -455,6 +455,15 @@ Abgleich) und bieten `--dry-run`. Reihenfolge:
 
 Werte nie über `ssh host "cmd <wert>"` übergeben, sondern als stdin der ssh-Verbindung.
 
+**Bekannte Grenze Filebrowser:** Die Filebrowser-CLI nimmt ein Passwort nur als Argument
+(`--password`, kein stdin, keine Umgebungsvariable); es ist für die Laufzeit des Aufrufs (< 1 s)
+in der Prozessliste sichtbar. `rotate-site-creds.sh` setzt das Passwort deshalb über die lokale
+Filebrowser-API (Body per stdin, Admin-Token in einer Datei auf tmpfs) und fällt nur dann auf die
+CLI zurück, wenn der Dienst nicht läuft oder `FB_ADMIN_PASS` nicht in `/etc/wp-hosting/config`
+steht. Die Neuanlage in `install-wp.sh`, `clone-site.sh` und `migrate-wp.sh` nutzt weiter die CLI.
+Beide Scripts enden mit Exit ≠ 0 und einer Liste, wenn ein Teilschritt scheitert; in die
+Site-Datei kommen nur Werte, deren Setzen belegt ist.
+
 ---
 
 ## SFTP-Zugang pro Site
