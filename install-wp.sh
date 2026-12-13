@@ -411,11 +411,12 @@ server {
     add_header X-Content-Type-Options "nosniff";
     add_header X-XSS-Protection "1; mode=block";
 
-    # Cache-Bypass: Warenkörbe, Login, Admin, POST-Requests
+    # Cache-Bypass: Warenkörbe, Login, Admin, POST-Requests. /wp-json: REST-Antworten nie cachen —
+    # die Store API (wc/store/*) liefert Warenkorb und Nonces je Besucher (WHS-4).
     set \$skip_cache 0;
     if (\$request_method = POST)                                          { set \$skip_cache 1; }
     if (\$query_string != "")                                             { set \$skip_cache 1; }
-    if (\$request_uri ~* "/cart|/checkout|/my-account|/wc-api|/wp-admin|\?wc-ajax=|/feed") {
+    if (\$request_uri ~* "/cart|/checkout|/my-account|/wc-api|/wp-admin|/wp-json|\?wc-ajax=|/feed") {
         set \$skip_cache 1;
     }
     # Deutsche WooCommerce-Seitenslugs (de_DE-Standard) und Widerrufsseite

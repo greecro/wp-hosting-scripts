@@ -209,7 +209,7 @@ sudo bash maintenance.sh
 ### Infrastruktur
 - Eigener **Systemuser** (`wp_domain_com`) — PHP-FPM läuft unter diesem User
 - Eigener **PHP-FPM-Pool** (dynamic für WP, static für WooCommerce, Slow Log ab 5s)
-- Eigener **Nginx-Vhost** mit FastCGI-Cache und WebP-Serving (kein Cache für Warenkorb, Kasse, Konto — englische und deutsche Slugs —, eingeloggte User und POST)
+- Eigener **Nginx-Vhost** mit FastCGI-Cache und WebP-Serving (kein Cache für Warenkorb, Kasse, Konto — englische und deutsche Slugs —, REST-API `/wp-json`, eingeloggte User und POST)
 - Eigene **MariaDB-Datenbank** + User mit 32-stelligem Passwort
 - **WP-Cron** extern via cron-job.org (GET `wp-cron.php` alle 5 Min, angelegt durch `provision-endpoint.sh` im privaten `homelab-provisioning`) — lokal `DISABLE_WP_CRON=true`, kein System-Cron, kein Frontend-Overhead
 - **SFTP-Zugang** (Chroot-Jail, Passwort-Auth, landet direkt im Site-Verzeichnis)
