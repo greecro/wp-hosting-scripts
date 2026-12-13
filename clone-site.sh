@@ -93,6 +93,19 @@ cp -a "$SRC_PATH" "$DST_PATH"
 chown -R "${DST_SYSTEM_USER}:${DST_SYSTEM_USER}" "$DST_PATH"
 log "Dateien kopiert: ${SRC_PATH} → ${DST_PATH}"
 
+# ── Cache-Purge-Marker (WHS-26) ───────────────────────────────────────────
+# Spool-Ordner der Site (gehört dem Site-User) + mu-plugin; der Root-Dienst wp-cache-purge
+# leert bei einem Marker nur den FastCGI-Cache dieser Domain (setup-web.sh richtet ihn ein).
+install -d -m 755 -o root -g root /var/lib/wp-cache-purge
+install -d -m 700 -o "${DST_SYSTEM_USER}" -g "${DST_SYSTEM_USER}" "/var/lib/wp-cache-purge/${DST_DOMAIN}"
+if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
+    install -D -m 640 -o "${DST_SYSTEM_USER}" -g "${DST_SYSTEM_USER}" /usr/local/lib/wp-hosting/cache-purge-marker.php \
+        "${DST_PATH}/wp-content/mu-plugins/cache-purge-marker.php"
+    log "Cache-Purge-Marker eingerichtet"
+else
+    warn "cache-purge-marker.php fehlt (setup-web.sh nicht aktuell) — Seitenänderungen erst nach Cache-Ablauf sichtbar"
+fi
+
 # ── Datenbank klonen ──────────────────────────────────────────────────────
 info "Datenbank wird geklont..."
 MYSQL_PWD="$DB_ADMIN_PASS" mysql -h "$DB_HOST" -u "$DB_ADMIN_USER" <<SQL

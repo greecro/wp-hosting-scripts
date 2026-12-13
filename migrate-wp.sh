@@ -475,6 +475,19 @@ add_action('template_redirect', function () { if (!is_user_logged_in()) _wph_mai
 MUPLUGIN
 chown "${SYSTEM_USER}:${SYSTEM_USER}" "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php"
 
+# ── Cache-Purge-Marker (WHS-26) ───────────────────────────────────────────
+# Spool-Ordner der Site (gehört dem Site-User) + mu-plugin; der Root-Dienst wp-cache-purge
+# leert bei einem Marker nur den FastCGI-Cache dieser Domain (setup-web.sh richtet ihn ein).
+install -d -m 755 -o root -g root /var/lib/wp-cache-purge
+install -d -m 700 -o "${SYSTEM_USER}" -g "${SYSTEM_USER}" "/var/lib/wp-cache-purge/${DOMAIN}"
+if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
+    install -D -m 640 -o "${SYSTEM_USER}" -g "${SYSTEM_USER}" /usr/local/lib/wp-hosting/cache-purge-marker.php \
+        "${SITE_PATH}/wp-content/mu-plugins/cache-purge-marker.php"
+    log "Cache-Purge-Marker eingerichtet"
+else
+    warn "cache-purge-marker.php fehlt (setup-web.sh nicht aktuell) — Seitenänderungen erst nach Cache-Ablauf sichtbar"
+fi
+
 touch "${SITE_PATH}/wp-content/.maintenance-active"
 chown "${SYSTEM_USER}:${SYSTEM_USER}" "${SITE_PATH}/wp-content/.maintenance-active"
 chmod 640 "${SITE_PATH}/wp-content/.maintenance-active"

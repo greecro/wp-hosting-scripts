@@ -742,11 +742,14 @@ sudo -u "$SYSTEM_USER" wp plugin install simple-cloudflare-turnstile --activate 
 log "Cloudflare Turnstile installiert (→ Site Key + Secret Key in WP-Admin eintragen)"
 
 # ── Nginx Helper (FastCGI Cache-Invalidierung — für alle Site-Typen) ───────
+# Purge des Plugins AUS (WHS-26): get_request braucht eine Purge-Location, die es nicht gibt,
+# unlink_files scheitert an den Rechten (Cache gehört www-data). Jede Änderung schickte sonst
+# nutzlose GET-Anfragen über die öffentliche Adresse. Geleert wird per cache-purge-marker.php.
 sudo -u "$SYSTEM_USER" wp plugin install nginx-helper --activate --path="$SITE_PATH" --allow-root || warn "Install-Schritt fehlgeschlagen, uebersprungen"
 sudo -u "$SYSTEM_USER" wp option update rt_wp_nginx_helper_options \
-    '{"enable_purge":"1","cache_method":"enable_fastcgi","purge_method":"get_request","enable_map":null,"enable_log":null,"log_level":"INFO","log_filesize":"5","enable_stamp":null,"purge_homepage_on_edit":"1","purge_homepage_on_del":"1","purge_archive_on_edit":"1","purge_archive_on_del":"1","purge_archive_on_new_comment":"1","purge_archive_on_deleted_comment":"1","purge_page_on_mod":"1","purge_page_on_new_comment":"1","purge_page_on_deleted_comment":"1","nginx_server_ip":"127.0.0.1","purge_url":"","redis_hostname":"127.0.0.1","redis_port":"6379","redis_prefix":"nginx-cache:"}' \
+    '{"enable_purge":null,"cache_method":"enable_fastcgi","purge_method":"get_request","enable_map":null,"enable_log":null,"log_level":"INFO","log_filesize":"5","enable_stamp":null,"purge_homepage_on_edit":"1","purge_homepage_on_del":"1","purge_archive_on_edit":"1","purge_archive_on_del":"1","purge_archive_on_new_comment":"1","purge_archive_on_deleted_comment":"1","purge_page_on_mod":"1","purge_page_on_new_comment":"1","purge_page_on_deleted_comment":"1","nginx_server_ip":"127.0.0.1","purge_url":"","redis_hostname":"127.0.0.1","redis_port":"6379","redis_prefix":"nginx-cache:"}' \
     --format=json --path="$SITE_PATH" --allow-root 2>/dev/null || true
-log "Nginx Helper (FastCGI Cache-Invalidierung) aktiviert"
+log "Nginx Helper installiert (eigener Purge aus — Cache-Leerung über cache-purge-marker.php)"
 
 # ── Fluent Forms (Formulare — Free-Basis + Pro-Add-on) ─────────────────────
 # Pro ist ein Add-on und benötigt die Free-Basis aus dem WP-Repo darunter.
@@ -1163,6 +1166,20 @@ add_filter('site_status_tests', function($tests) {
     return $tests;
 });
 MUPLUGIN
+
+# Cache-Purge-Marker (WHS-26): bei Inhaltsänderungen Marker in den Spool-Ordner der Site,
+# der Root-Dienst wp-cache-purge leert dann nur den FastCGI-Cache dieser Domain.
+# Spool-Ordner gehört dem Site-User (nur er kann dort einen Marker legen), Basis root 0755.
+install -d -m 755 -o root -g root /var/lib/wp-cache-purge
+install -d -m 700 -o "$SYSTEM_USER" -g "$SYSTEM_USER" "/var/lib/wp-cache-purge/${DOMAIN}"
+if [[ -f /usr/local/lib/wp-hosting/cache-purge-marker.php ]]; then
+    install -m 640 -o "$SYSTEM_USER" -g "$SYSTEM_USER" /usr/local/lib/wp-hosting/cache-purge-marker.php \
+        "${SITE_PATH}/wp-content/mu-plugins/cache-purge-marker.php"
+    systemctl is-active --quiet wp-cache-purge.path 2>/dev/null \
+        || warn "wp-cache-purge.path nicht aktiv — Cache-Purge greift erst nach setup-web.sh"
+else
+    warn "cache-purge-marker.php fehlt (setup-web.sh nicht aktuell) — Seitenänderungen erst nach Cache-Ablauf sichtbar"
+fi
 
 cat > "${SITE_PATH}/wp-content/mu-plugins/performance.php" <<'MUPLUGIN'
 <?php

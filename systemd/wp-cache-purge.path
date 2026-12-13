@@ -1,0 +1,12 @@
+# Startet wp-cache-purge.service, sobald eine Site einen Purge-Marker legt (WHS-26).
+# Der Dienst entfernt jeden Marker; danach prüft die Path-Unit erneut und triggert
+# nur, wenn inzwischen ein neuer Marker liegt.
+[Unit]
+Description=FastCGI-Cache-Purge je Site (Marker-Spool)
+
+[Path]
+PathExistsGlob=/var/lib/wp-cache-purge/*/purge
+Unit=wp-cache-purge.service
+
+[Install]
+WantedBy=multi-user.target

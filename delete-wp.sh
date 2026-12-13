@@ -154,6 +154,13 @@ rm -f "/var/log/php/${DOMAIN}.slow.log"
 rm -f "/var/log/nginx/${DOMAIN}.access.log"
 rm -f "/var/log/nginx/${DOMAIN}.error.log"
 
+# ── Cache-Purge-Spool (WHS-26) ────────────────────────────────────────────
+# Nur genau dieser Ordner; DOMAIN ist oben gegen die Regex geprüft und durch die Site-Datei belegt.
+if [[ -n "$DOMAIN" && -d "/var/lib/wp-cache-purge/${DOMAIN}" && ! -L "/var/lib/wp-cache-purge/${DOMAIN}" ]]; then
+    rm -rf --one-file-system -- "/var/lib/wp-cache-purge/${DOMAIN}"
+    log "Cache-Purge-Spool entfernt"
+fi
+
 # ── SSL-Monitor-State entfernen ───────────────────────────────────────────
 rm -f "/var/lib/wp-hosting/ssl-state/${DOMAIN}"
 

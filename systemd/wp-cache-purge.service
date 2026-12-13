@@ -1,0 +1,34 @@
+# Leert die FastCGI-Cache-Einträge der Domains, deren Ordner unter /var/lib/wp-cache-purge
+# einen Marker trägt (WHS-26). Script: /usr/local/sbin/wp-cache-purge.sh, Exit immer 0.
+[Unit]
+Description=FastCGI-Cache-Purge je Site
+# Ein Lauf je Marker-Welle; bei viel Shop-Verkehr (Lagerbestand je Bestellung) kommen
+# mehrere Läufe kurz nacheinander. Die Grenze fängt nur einen echten Fehler-Kreislauf ab.
+StartLimitIntervalSec=60
+StartLimitBurst=30
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wp-cache-purge.sh
+# Kurze Pause bündelt Marker, die während eines Laufs entstehen, zu einem Folge-Lauf
+ExecStartPost=/bin/sleep 1
+User=root
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths=/var/cache/nginx /var/lib/wp-cache-purge
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# root braucht nur das Umgehen der Dateirechte (Cache gehört www-data, 0700/0600)
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH

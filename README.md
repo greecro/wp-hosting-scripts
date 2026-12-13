@@ -64,6 +64,7 @@ Internet → Cloudflare → Caddy (SSL)
 | `install-wp.sh` | Web-VM | Neue WooCommerce-Site anlegen | Pro neue Site |
 | `delete-wp.sh` | Web-VM | Site vollständig entfernen | Bei Bedarf |
 | `maintenance.sh` | Web-VM | Maintenance Mode ein-/ausschalten | Bei Bedarf |
+| `wp-cache-purge.sh` | Web-VM | FastCGI-Cache einer Site leeren, wenn ihr mu-plugin einen Marker legt (systemd-Path-Unit) | Automatisch |
 | `update-wp.sh` | Web-VM | Manuelles CLI-Update einzelner Sites (mit Pre-Update-Snapshots) — Updates laufen manuell über dieses Script | Bei Bedarf |
 | `list-sites.sh` | Web-VM | Alle Sites mit Status anzeigen | Bei Bedarf |
 | `clone-site.sh` | Web-VM | Bestehende Site auf neue Domain klonen | Bei Bedarf |
@@ -197,9 +198,11 @@ Danach Endpunkt provisionieren (`provision-endpoint.sh` im privaten `homelab-pro
 Jede neue Site startet im **Maintenance Mode**:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/greecro/wp-hosting-scripts/main/maintenance.sh
-sudo bash maintenance.sh
+sudo maintenance.sh        # von setup-web.sh nach /usr/local/bin installiert
 ```
+
+Einzeln geladen braucht `maintenance.sh` die Datei `cache-purge-lib.sh` daneben
+(oder unter `/usr/local/lib/wp-hosting/`), sonst bricht das Umschalten mit Meldung ab.
 
 → Domain auswählen → freischalten → Site ist live.
 
@@ -235,7 +238,7 @@ sudo bash maintenance.sh
 | Plugin | Zweck |
 |---|---|
 | Redis Object Cache | Object-Caching via Redis |
-| Nginx Helper | FastCGI-Cache automatisch leeren |
+| Nginx Helper | installiert, eigener Purge aus (siehe „Cache-Leerung je Site“) |
 | FluentSMTP | SMTP-E-Mail-Versand |
 | Antispam Bee | Kommentar-Spam filtern |
 | Simple Cloudflare Turnstile | Bot-Schutz für Formulare |
@@ -527,6 +530,38 @@ sudo bash maintenance.sh
   vor dem echten Go-Live
 - Admins können sich einloggen und normal arbeiten
 - Neue Sites starten automatisch im Maintenance Mode
+
+---
+
+## Cache-Leerung je Site
+
+nginx cacht Seiten eine Stunde (FastCGI-Cache, eine Zone für alle Sites). Der Cache gehört
+`www-data` (Dateien 0600, Ordner 0700), PHP läuft je Site als eigener User — WordPress kann
+ihn also nicht selbst leeren, und der Purge des Plugins Nginx Helper ist deshalb aus.
+
+Stattdessen:
+
+1. Das mu-plugin `cache-purge-marker.php` legt bei Inhaltsänderungen (Beiträge, Seiten,
+   Produkte, Lagerbestand, Kommentare, Menüs, Widgets, Customizer, Theme) am Ende des Requests
+   einmal `/var/lib/wp-cache-purge/<domain>/purge` an. Bestellungen und Revisionen zählen nicht.
+2. `wp-cache-purge.path` (systemd, `PathExistsGlob`) startet `wp-cache-purge.service` als root.
+3. `/usr/local/sbin/wp-cache-purge.sh` nimmt aus dem Marker nur seine Existenz: Domain =
+   Ordnername (Regex), Site-Datei `/etc/wp-hosting/sites/<domain>.txt` muss existieren, der Ordner
+   muss dem `System-User:` daraus gehören, Marker und Ordner dürfen keine Symlinks sein. Dann
+   löscht es die Cache-Einträge genau dieser Domain (mit/ohne `www.`), dieselbe Logik wie
+   `maintenance.sh` (`cache-purge-lib.sh`). Jeder Marker wird in jedem Fall entfernt, damit die
+   Path-Unit nicht endlos triggert; Exit immer 0.
+
+| Ort | Besitzer | Rechte | Angelegt von |
+|-----|----------|--------|--------------|
+| `/var/lib/wp-cache-purge/` | root | 0755 | `setup-web.sh` |
+| `/var/lib/wp-cache-purge/<domain>/` | Site-User | 0700 | `install-wp.sh`, `clone-site.sh`, `migrate-wp.sh` (entfernt: `delete-wp.sh`) |
+| `wp-content/mu-plugins/cache-purge-marker.php` | Site-User | 0640 | dieselben, Vorlage `/usr/local/lib/wp-hosting/` |
+
+Prüfen: `journalctl -t wp-cache-purge -n 20` zeigt je Lauf Domain und Anzahl bzw. den Grund
+einer Ablehnung; `systemctl status wp-cache-purge.path`. Der Dienst darf nur unter
+`/var/cache/nginx` und `/var/lib/wp-cache-purge` schreiben — wer `fastcgi_cache_path` woanders
+hinlegt, muss `ReadWritePaths` in der Unit anpassen.
 
 ---
 

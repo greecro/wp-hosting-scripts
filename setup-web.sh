@@ -1230,6 +1230,32 @@ if [[ -f "$(dirname "$0")/order-ip-purge.sh" && -f "$(dirname "$0")/order-anonym
     log "Bestell-Fristen eingerichtet (IP/Browserkennung täglich 03:30 → /var/log/wp-order-retention.log; Anonymisierung von Hand)"
 fi
 
+# FastCGI-Cache je Site leeren, wenn WordPress Inhalte ändert (WHS-26). Der Cache gehört
+# www-data (nginx legt 0600/0700 an), PHP läuft je Site als eigener User — PHP kann ihn also
+# nicht selbst leeren. Das mu-plugin cache-purge-marker.php legt einen Marker in
+# /var/lib/wp-cache-purge/<domain>/ (Ordner gehört dem Site-User, angelegt von install-wp.sh),
+# wp-cache-purge.path startet darauf den Root-Dienst, der nur diese Domain leert.
+# Die Lib nutzt auch maintenance.sh (unten) — deshalb vor dessen Installation.
+_sd="$(dirname "$0")"
+if [[ -f "${_sd}/wp-cache-purge.sh" && -f "${_sd}/cache-purge-lib.sh" && -f "${_sd}/cache-purge-marker.php" \
+      && -f "${_sd}/systemd/wp-cache-purge.path" && -f "${_sd}/systemd/wp-cache-purge.service" ]]; then
+    install -D -m 644 -o root -g root "${_sd}/cache-purge-lib.sh"      /usr/local/lib/wp-hosting/cache-purge-lib.sh
+    install -D -m 644 -o root -g root "${_sd}/cache-purge-marker.php"  /usr/local/lib/wp-hosting/cache-purge-marker.php
+    install -D -m 700 -o root -g root "${_sd}/wp-cache-purge.sh"       /usr/local/sbin/wp-cache-purge.sh
+    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.path"    /etc/systemd/system/wp-cache-purge.path
+    install -m 644 -o root -g root "${_sd}/systemd/wp-cache-purge.service" /etc/systemd/system/wp-cache-purge.service
+    install -d -m 755 -o root -g root /var/lib/wp-cache-purge
+    systemctl daemon-reload
+    systemctl enable --now wp-cache-purge.path >/dev/null 2>&1 || warn "wp-cache-purge.path ließ sich nicht starten"
+    if systemctl is-active --quiet wp-cache-purge.path; then
+        log "Cache-Purge je Site eingerichtet (wp-cache-purge.path aktiv, Spool /var/lib/wp-cache-purge)"
+    else
+        warn "wp-cache-purge.path nicht aktiv — systemctl status wp-cache-purge.path"
+    fi
+else
+    warn "Cache-Purge-Dateien fehlen neben setup-web.sh — Seitenänderungen erscheinen erst nach Cache-Ablauf (1 h)"
+fi
+
 # Maintenance-Mode-Umschalter auf die VM legen (kein Cron — wird von Hand bzw. von
 # deploy-site.sh --go-live aufgerufen). Ohne das lag das Script nur im Repo und der
 # Wartungsmodus musste per rm auf dem Flag aufgehoben werden.
