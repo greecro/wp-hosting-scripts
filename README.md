@@ -612,7 +612,7 @@ hinlegt, muss `ReadWritePaths` in der Unit anpassen.
 
 ## Voraussetzungen
 
-- Proxmox VE 8.x
+- Proxmox VE 8.x oder 9.x
 - Caddy (SSL-Terminierung)
 - Cloudflare (empfohlen, für Real-IP-Header)
 - VMs können sich gegenseitig per IP erreichen
