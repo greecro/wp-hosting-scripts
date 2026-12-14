@@ -284,6 +284,10 @@ slowlog                               = /var/log/php/${DOMAIN}.slow.log
 request_slowlog_timeout               = 5s
 EOF
 mkdir -p /var/log/php
+# error_log öffnet der FPM-Worker als Site-User — in /var/log/php (root 755) kann er die Datei
+# nicht selbst anlegen, PHP-Fehler gingen sonst nach stderr statt ins Site-Log (WPHO-61).
+# logrotate rotiert *.error.log per copytruncate, Besitzer und Rechte bleiben.
+[[ -f "/var/log/php/${DOMAIN}.error.log" ]] || install -m 640 -o "${SYSTEM_USER}" -g adm /dev/null "/var/log/php/${DOMAIN}.error.log"
 
 # ── Nginx Vhost (vollständig mit FastCGI-Cache, WebP, Rate-Limit) ─────────
 SOCK="/run/php/php8.3-fpm-${DOMAIN}.sock"

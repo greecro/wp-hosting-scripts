@@ -629,7 +629,7 @@ if [[ -f /etc/logrotate.d/nginx ]]; then
     grep -qE '^\s*rotate 13$' /etc/logrotate.d/nginx || warn "logrotate nginx: rotate 13 nicht gesetzt"
 fi
 cat > /etc/logrotate.d/wordpress-hosting <<'EOF'
-/var/log/php/*.log {
+/var/log/php/*.slow.log {
     daily
     rotate 14
     compress
@@ -641,6 +641,17 @@ cat > /etc/logrotate.d/wordpress-hosting <<'EOF'
     postrotate
         systemctl reload php8.3-fpm 2>/dev/null || true
     endscript
+}
+# Fehlerlogs gehören dem Site-User (der FPM-Worker schreibt sie): copytruncate statt create,
+# sonst legte logrotate sie als www-data neu an und PHP schriebe nicht mehr hinein (WPHO-61).
+/var/log/php/*.error.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
 }
 EOF
 log "Log-Rotation konfiguriert (nginx und PHP je 14 Tage, täglich komprimiert)"
