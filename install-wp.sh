@@ -2222,6 +2222,13 @@ cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
  *  - Jede andere REST-Anfrage bekommt 503 als JSON, alles uebrige die Platzhalterseite.
  * Der nginx-Cache-Bypass fuer Login-Cookies bleibt: so landen auch gefaelschte Cookies bei
  * PHP und bekommen hier die Platzhalterseite.
+ *
+ * Marken-CI (optional): Liegt neben diesem Plugin der Ordner maintenance-brand/ mit logo.svg,
+ * zeigt die Seite Logo, Kopflinie (4 px, erstes Sechstel Akzent), Hausschrift und Favicons.
+ * Erwartete Dateien: logo.svg, favicon.ico, favicon.svg, apple-touch-icon.png,
+ * font-400.woff, font-600.woff; Farben per brand.css (CSS-Variablen, optional).
+ * /favicon.ico liefert im Wartungsmodus dann diese Datei (sonst kaeme die HTML-Seite).
+ * Ohne Ordner: neutrales Aussehen wie bisher.
  */
 
 // CLI und Cron nie blockieren — sonst sind wp-cli-Wartungsskripte (update-wp,
@@ -2313,6 +2320,20 @@ function _wph_maintenance_rest() {
 }
 
 function _wph_maintenance_render() {
+$_wph_bdir  = __DIR__ . '/maintenance-brand';
+$_wph_brand = is_file( $_wph_bdir . '/logo.svg' );
+// /favicon.ico liefe sonst durch WordPress und bekaeme die HTML-Seite
+if ( $_wph_brand && parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ) === '/favicon.ico'
+    && is_file( $_wph_bdir . '/favicon.ico' ) ) {
+    http_response_code( 200 );
+    header( 'Content-Type: image/x-icon' );
+    header( 'Cache-Control: public, max-age=86400' );
+    readfile( $_wph_bdir . '/favicon.ico' );
+    exit;
+}
+$_wph_burl = ( defined( 'WPMU_PLUGIN_URL' ) ? WPMU_PLUGIN_URL : '/wp-content/mu-plugins' ) . '/maintenance-brand';
+$_wph_burl = htmlspecialchars( (string) wp_make_link_relative( $_wph_burl ), ENT_QUOTES, 'UTF-8' );
+$_wph_bv   = $_wph_brand ? (string) filemtime( $_wph_bdir . '/logo.svg' ) : '';
 http_response_code( 200 );
 header( 'Content-Type: text/html; charset=UTF-8' );
 // Nie cachen: nginx (X-Accel-Expires/Cache-Control), Browser/Proxies, Cache-Plugins (WPHO-201)
@@ -2355,6 +2376,34 @@ HTML;
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?php echo $_wph_host; ?></title>
+<?php if ( $_wph_brand ) : ?>
+<link rel="icon" href="<?php echo $_wph_burl; ?>/favicon.ico?v=<?php echo $_wph_bv; ?>" sizes="any">
+<link rel="icon" type="image/svg+xml" href="<?php echo $_wph_burl; ?>/favicon.svg?v=<?php echo $_wph_bv; ?>">
+<link rel="apple-touch-icon" href="<?php echo $_wph_burl; ?>/apple-touch-icon.png?v=<?php echo $_wph_bv; ?>">
+<?php if ( is_file( $_wph_bdir . '/brand.css' ) ) : ?>
+<link rel="stylesheet" href="<?php echo $_wph_burl; ?>/brand.css?v=<?php echo $_wph_bv; ?>">
+<?php endif; ?>
+<style>
+  @font-face { font-family: "IBM Plex Sans"; src: url("<?php echo $_wph_burl; ?>/font-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("<?php echo $_wph_burl; ?>/font-600.woff") format("woff"); font-weight: 600; font-display: swap; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--schrift, "IBM Plex Sans", system-ui, sans-serif);
+    background: var(--grund, #F4F7F8);
+    color: var(--text, #1D2A33);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem;
+  }
+  body::before {
+    content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--kopflinie, 4px);
+    background: linear-gradient(to right, var(--indigo, #4F46E5) 0 16.6667%, var(--navy, #00354D) 16.6667% 100%);
+  }
+  .card { max-width: 480px; width: 100%; text-align: center; }
+  .logo { display: block; height: 48px; width: auto; max-width: 100%; margin: 0 auto 2.25rem; }
+  h1 { font-size: 1.75rem; font-weight: 600; color: var(--navy, #00354D); margin-bottom: .75rem; letter-spacing: -.01em; }
+  p  { color: var(--text-leise, #4A6573); line-height: 1.65; font-size: 1rem; }
+  @media (max-width: 400px) { .logo { height: 40px; } h1 { font-size: 1.5rem; } }
+</style>
+<?php else : ?>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -2373,13 +2422,20 @@ HTML;
   p    { color: #94a3b8; line-height: 1.65; font-size: .95rem; }
   .domain { color: #38bdf8; font-size: .85rem; margin-top: 2rem; opacity: .8; }
 </style>
+<?php endif; ?>
 </head>
 <body>
 <div class="card">
+<?php if ( $_wph_brand ) : ?>
+  <img class="logo" src="<?php echo $_wph_burl; ?>/logo.svg?v=<?php echo $_wph_bv; ?>" alt="<?php echo $_wph_host; ?>">
+  <h1>Gleich geht's los.</h1>
+  <p>Noch schrauben wir hier – bald ist alles startklar.</p>
+<?php else : ?>
   <div class="icon">✨</div>
   <h1>Gleich geht's los.</h1>
   <p>Noch schrauben wir hier<br>— bald ist alles startklar.</p>
   <p class="domain"><?php echo $_wph_host; ?></p>
+<?php endif; ?>
 </div>
 <?php echo $_wph_matomo_snippet; ?>
 </body>
