@@ -192,11 +192,10 @@ echo -e "╚══════════════════════�
 echo ""
 echo -e "  ${DOMAIN} wurde auf dieser VM entfernt."
 echo ""
-echo -e "${YELLOW}  Nicht von diesem Script abgeräumt — manuell bzw. über das Provisioning entfernen:${NC}"
-echo -e "${YELLOW}  → Host-Block für ${DOMAIN} (und www.) am vorgelagerten Reverse-Proxy${NC}"
-echo -e "${YELLOW}  → externer WP-Cron-Job (HTTP-Aufruf von wp-cron.php)${NC}"
-echo -e "${YELLOW}  → Uptime-Monitor der Domain${NC}"
-echo -e "${YELLOW}  → DNS-Einträge und Analytics-/Tracking-Property, falls die Domain ganz aufgegeben wird${NC}"
+echo -e "${YELLOW}  Nicht von diesem Script abgeräumt:${NC}"
+echo -e "${YELLOW}  → Reverse-Proxy-Block (und www.), externer WP-Cron-Job, Uptime-Monitor:${NC}"
+echo -e "${YELLOW}    deprovision-endpoint.sh ${DOMAIN} (Repo homelab-provisioning; erst Trockenlauf, dann --apply)${NC}"
+echo -e "${YELLOW}  → DNS-Einträge und Analytics-/Tracking-Property, falls die Domain ganz aufgegeben wird (Restliste des Scripts)${NC}"
 if [[ -d "$MEDIA_DIR" ]]; then
     echo -e "${YELLOW}  → Medienordner ${MEDIA_DIR} konnte nicht entfernt werden${NC}"
 fi
