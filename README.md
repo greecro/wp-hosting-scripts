@@ -566,7 +566,8 @@ sudo bash maintenance.sh
   Platzhaltertext (`[… einfügen]`) werden weder verlinkt noch ausgeliefert
 - wp-login.php bleibt immer erreichbar
 - Uptime-Monitor im Wartungsmodus auf Status 503 plus Stichwort „Gleich geht's los“ stellen,
-  beim Go-Live zurück auf 200
+  beim Go-Live zurück auf 200. Wird der Monitor per 66uptime-API angelegt, „Noch schrauben wir hier“ nehmen:
+  die API speichert den Apostroph als `&#39;`, das Stichwort träfe nie
 - Admins können sich einloggen und normal arbeiten
 - Neue Sites starten automatisch im Maintenance Mode
 
