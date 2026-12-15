@@ -2197,14 +2197,17 @@ fi
 cat > "${SITE_PATH}/wp-content/mu-plugins/maintenance-mode.php" <<'MUPLUGIN'
 <?php
 /**
- * Maintenance Mode — "Coming Soon"-Platzhalter statt 503.
+ * Maintenance Mode — Platzhalterseite mit HTTP 503.
  *
  * Aktivieren:   touch wp-content/.maintenance-active
  * Deaktivieren: rm wp-content/.maintenance-active
  *
- * Liefert bewusst HTTP 200 (nicht 503): Uptime-Monitore werten 503 als "down".
- * Der nginx-FastCGI-Cache cacht 200er; die Platzhalterseite darf dort trotzdem nie
- * landen, sonst sehen Besucher sie nach dem Freischalten weiter (WPHO-201). Deshalb
+ * Jeder Pfad liefert 503 mit Retry-After und noindex, damit Suchmaschinen den Platzhalter nicht
+ * als Inhalt der Adressen aufnehmen. Uptime-Monitore auf 503 plus Stichwort "Gleich geht's los"
+ * stellen. Ausnahmen mit 200: /robots.txt, Impressum, Datenschutz (wp_page_for_privacy_policy)
+ * und /kontakt/, siehe _wph_legal_pages(). Keine Tracker, auf keiner dieser Seiten.
+ * Die Platzhalterseite darf nie im nginx-FastCGI-Cache landen, sonst sehen Besucher sie nach
+ * dem Freischalten weiter (WPHO-201). Deshalb
  * X-Accel-Expires: 0 (nginx cacht dann nie) plus Cache-Control: no-store und
  * DONOTCACHEPAGE fuer Cache-Plugins. maintenance.sh leert zusaetzlich bei jedem
  * Wechsel die Cache-Eintraege der Domain (alte Live-Seiten beim Einschalten).
@@ -2307,7 +2310,8 @@ function _wph_nocache_headers() {
         define( 'DONOTCACHEPAGE', true );
     }
     header( 'X-Accel-Expires: 0' );
-    header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+    // no-transform: Cloudflare fuegt sonst selbst den Web-Analytics-Beacon in die Seite ein
+    header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0, no-transform' );
 }
 
 function _wph_maintenance_rest() {
@@ -2319,63 +2323,84 @@ function _wph_maintenance_rest() {
     exit;
 }
 
+// Rechtstexte, die auch im Wartungsmodus lesbar sein muessen: Pfad => [Titel, HTML].
+// Das Plugin gibt den Seiteninhalt selbst aus (ohne Theme, wp_head, Shortcodes und damit ohne
+// Tracker); WordPress bekommt die Anfrage nie, der Durchlass aus WHS-22 bleibt unveraendert zu.
+// Unveroeffentlichte, leere und noch nicht ausgefuellte Seiten ("[… einfuegen]") zaehlen nicht:
+// kein Link, kein 200.
+function _wph_legal_pages() {
+    $out = array();
+    foreach ( array(
+        'Impressum'   => get_page_by_path( 'impressum' ),
+        'Datenschutz' => get_post( (int) get_option( 'wp_page_for_privacy_policy' ) ?: -1 ),
+    ) as $label => $page ) {
+        if ( ! $page || $page->post_type !== 'page' || $page->post_status !== 'publish' || $page->post_password !== '' ) {
+            continue;
+        }
+        $html = strip_shortcodes( $page->post_content );
+        if ( trim( wp_strip_all_tags( $html ) ) === '' || preg_match( '/\[[^\]]*einf(ü|ue)gen[^\]]*\]/iu', $html ) ) {
+            continue;
+        }
+        $html = has_blocks( $html ) ? $html : wpautop( $html );
+        $out[ '/' . trim( get_page_uri( $page ), '/' ) . '/' ] = array( $label, get_the_title( $page ), wp_kses_post( $html ) );
+    }
+    // Kontakt: feste Angabe statt der Shop-Seite, weil Formulare hier nicht laufen
+    $domain = preg_replace( '/^www\./', '', (string) parse_url( home_url(), PHP_URL_HOST ) );
+    $mail   = esc_html( 'support@' . $domain );
+    $out['/kontakt/'] = array( 'Kontakt', 'Kontakt', '<p>Du hast eine Frage? Schreib uns an <a href="mailto:' . $mail . '">' . $mail . '</a>.</p>' );
+    return $out;
+}
+
 function _wph_maintenance_render() {
 $_wph_bdir  = __DIR__ . '/maintenance-brand';
 $_wph_brand = is_file( $_wph_bdir . '/logo.svg' );
+$_wph_path  = rawurldecode( (string) parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ) );
 // /favicon.ico liefe sonst durch WordPress und bekaeme die HTML-Seite
-if ( $_wph_brand && parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ) === '/favicon.ico'
-    && is_file( $_wph_bdir . '/favicon.ico' ) ) {
+if ( $_wph_brand && $_wph_path === '/favicon.ico' && is_file( $_wph_bdir . '/favicon.ico' ) ) {
     http_response_code( 200 );
     header( 'Content-Type: image/x-icon' );
     header( 'Cache-Control: public, max-age=86400' );
     readfile( $_wph_bdir . '/favicon.ico' );
     exit;
 }
+$_wph_read = $GLOBALS['_wph_clean'] && in_array( $_SERVER['REQUEST_METHOD'] ?? '', array( 'GET', 'HEAD' ), true );
+// robots.txt muss 200 liefern: bei 503 stellt Google das Crawlen der ganzen Domain ein und
+// sieht das noindex nicht. Bewusst ohne Sitemap-Zeile (die Sitemap ist im Wartungsmodus zu).
+if ( $_wph_read && $_wph_path === '/robots.txt' ) {
+    http_response_code( 200 );
+    header( 'Content-Type: text/plain; charset=UTF-8' );
+    _wph_nocache_headers();
+    echo "User-agent: *\nDisallow:\n";
+    exit;
+}
+$_wph_legal = _wph_legal_pages();
+$_wph_page  = $_wph_read ? ( $_wph_legal[ rtrim( $_wph_path, '/' ) . '/' ] ?? null ) : null;
+
 $_wph_burl = ( defined( 'WPMU_PLUGIN_URL' ) ? WPMU_PLUGIN_URL : '/wp-content/mu-plugins' ) . '/maintenance-brand';
 $_wph_burl = htmlspecialchars( (string) wp_make_link_relative( $_wph_burl ), ENT_QUOTES, 'UTF-8' );
 $_wph_bv   = $_wph_brand ? (string) filemtime( $_wph_bdir . '/logo.svg' ) : '';
-http_response_code( 200 );
+if ( $_wph_page ) {
+    http_response_code( 200 );
+} else {
+    http_response_code( 503 );
+    header( 'Retry-After: 3600' );
+}
 header( 'Content-Type: text/html; charset=UTF-8' );
+header( 'X-Robots-Tag: noindex' );
 // Nie cachen: nginx (X-Accel-Expires/Cache-Control), Browser/Proxies, Cache-Plugins (WPHO-201)
 _wph_nocache_headers();
 
 $_wph_host = htmlspecialchars( $_SERVER['HTTP_HOST'] ?? '', ENT_QUOTES, 'UTF-8' );
-
-// Matomo-Tracking auf der Platzhalterseite: erst moeglich, sobald provision-endpoint.sh
-// die idSite in die SEOpress-Option geschrieben hat (Phase 2, Schritt 4). Bis dahin
-// laeuft die Seite ohnehin noch nicht oeffentlich (DNS/Caddy erst Schritt 1-2 davor),
-// die kurze Luecke bleibt folgenlos.
-$_wph_matomo_snippet = '';
-if ( function_exists( 'get_option' ) ) {
-    $_wph_seo = get_option( 'seopress_google_analytics_option_name' );
-    if ( is_array( $_wph_seo )
-        && ( $_wph_seo['seopress_google_analytics_matomo_enable'] ?? '' ) === '1'
-        && ! empty( $_wph_seo['seopress_google_analytics_matomo_id'] )
-        && ! empty( $_wph_seo['seopress_google_analytics_matomo_site_id'] ) ) {
-        $_wph_m_host = htmlspecialchars( $_wph_seo['seopress_google_analytics_matomo_id'], ENT_QUOTES, 'UTF-8' );
-        $_wph_m_site = (int) $_wph_seo['seopress_google_analytics_matomo_site_id'];
-        $_wph_matomo_snippet = <<<HTML
-<script>
-var _paq = window._paq = window._paq || [];
-_paq.push(['trackPageView']);
-_paq.push(['enableLinkTracking']);
-(function() {
-  var u = "https://{$_wph_m_host}/";
-  _paq.push(['setTrackerUrl', u + 'matomo.php']);
-  _paq.push(['setSiteId', '{$_wph_m_site}']);
-  var d = document, g = d.createElement('script'), s = d.getElementsByTagName('script')[0];
-  g.async = true; g.src = u + 'matomo.js'; s.parentNode.insertBefore(g, s);
-})();
-</script>
-HTML;
-    }
-}
+$_wph_name = trim( (string) get_option( 'wph_brand_name', '' ) );
+$_wph_name = esc_html( $_wph_name !== '' ? $_wph_name : get_bloginfo( 'name' ) );
+// Kein Tracking auf diesen Seiten: hier gibt es kein Einwilligungs-Banner.
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title><?php echo $_wph_host; ?></title>
+<meta name="robots" content="noindex">
+<title><?php echo $_wph_page ? esc_html( $_wph_page[1] ) . ' – ' . $_wph_name : $_wph_host; ?></title>
 <?php if ( $_wph_brand ) : ?>
 <link rel="icon" href="<?php echo $_wph_burl; ?>/favicon.ico?v=<?php echo $_wph_bv; ?>" sizes="any">
 <link rel="icon" type="image/svg+xml" href="<?php echo $_wph_burl; ?>/favicon.svg?v=<?php echo $_wph_bv; ?>">
@@ -2405,6 +2430,7 @@ HTML;
 </style>
 <?php else : ?>
 <style>
+  :root { --link: #38bdf8; }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -2423,21 +2449,45 @@ HTML;
   .domain { color: #38bdf8; font-size: .85rem; margin-top: 2rem; opacity: .8; }
 </style>
 <?php endif; ?>
+<style>
+  body { flex-direction: column; }
+  .card { margin: auto; }
+  .text { max-width: 720px; text-align: left; overflow-wrap: anywhere; }
+  .text .logo { margin-left: 0; }
+  .text h2, .text h3, .text h4 { margin: 1.75rem 0 .5rem; line-height: 1.3; }
+  .text h2 { font-size: 1.25rem; } .text h3 { font-size: 1.1rem; } .text h4 { font-size: 1rem; }
+  .text p, .text ul, .text ol, .text table { margin-bottom: .75rem; line-height: 1.65; }
+  .text ul, .text ol { padding-left: 1.25rem; }
+  a { color: var(--link, var(--navy, #00354D)); text-underline-offset: 2px; }
+  footer { margin-top: 2.5rem; text-align: center; font-size: .875rem; line-height: 1.65; }
+  footer a { display: inline-block; padding: .35rem .6rem; }
+</style>
 </head>
 <body>
-<div class="card">
+<main class="card<?php echo $_wph_page ? ' text' : ''; ?>">
 <?php if ( $_wph_brand ) : ?>
-  <img class="logo" src="<?php echo $_wph_burl; ?>/logo.svg?v=<?php echo $_wph_bv; ?>" alt="<?php echo $_wph_host; ?>">
+  <img class="logo" src="<?php echo $_wph_burl; ?>/logo.svg?v=<?php echo $_wph_bv; ?>" alt="<?php echo $_wph_name; ?>">
+<?php elseif ( ! $_wph_page ) : ?>
+  <div class="icon">✨</div>
+<?php endif; ?>
+<?php if ( $_wph_page ) : ?>
+  <h1><?php echo esc_html( $_wph_page[1] ); ?></h1>
+  <!--email_off-->
+  <?php echo $_wph_page[2]; ?>
+  <!--/email_off-->
+<?php else : /* "Gleich geht's los" ist das Stichwort der Uptime-Monitore (503 + Stichwort) */ ?>
   <h1>Gleich geht's los.</h1>
   <p>Noch schrauben wir hier – bald ist alles startklar.</p>
-<?php else : ?>
-  <div class="icon">✨</div>
-  <h1>Gleich geht's los.</h1>
-  <p>Noch schrauben wir hier<br>— bald ist alles startklar.</p>
-  <p class="domain"><?php echo $_wph_host; ?></p>
 <?php endif; ?>
-</div>
-<?php echo $_wph_matomo_snippet; ?>
+</main>
+<footer>
+  <nav aria-label="Rechtliches"><?php
+foreach ( $_wph_legal as $_wph_href => $_wph_l ) {
+    echo '<a href="' . esc_url( $_wph_href ) . '">' . esc_html( $_wph_l[0] ) . '</a> ';
+}
+?></nav>
+  <p>&copy; <?php echo esc_html( wp_date( 'Y' ) ); ?> <?php echo $_wph_name; ?> ist ein Brand der Janzin Holding, Inh. Danijel Janzin</p>
+</footer>
 </body>
 </html>
 <?php

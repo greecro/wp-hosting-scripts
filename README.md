@@ -557,11 +557,14 @@ sudo bash maintenance.sh
 ```
 
 - Zeigt alle Sites mit Status `[LIVE]` oder `[MAINTENANCE]`
-- Besucher sehen eine "Coming Soon"-Platzhalterseite (HTTP 200, dunkles Design,
-  kein WordPress-Branding) statt der unfertigen Installation — inkl. Matomo-Tracking,
-  sobald die Site-ID gesetzt ist
-- wp-login.php bleibt immer erreichbar; der Uptime-Monitor sieht HTTP 200 schon
-  vor dem echten Go-Live
+- Besucher sehen auf jedem Pfad eine Platzhalterseite mit HTTP 503, `Retry-After` und `noindex`,
+  ohne Tracker, mit Links auf Impressum, Datenschutz und Kontakt
+- Mit HTTP 200 erreichbar: `/robots.txt`, Impressum (Seite `impressum`), Datenschutz (in WordPress
+  gewählte Datenschutzseite) und `/kontakt/` (feste Angabe `support@<domain>`). Seiten mit
+  Platzhaltertext (`[… einfügen]`) werden weder verlinkt noch ausgeliefert
+- wp-login.php bleibt immer erreichbar
+- Uptime-Monitor im Wartungsmodus auf Status 503 plus Stichwort „Gleich geht's los“ stellen,
+  beim Go-Live zurück auf 200
 - Admins können sich einloggen und normal arbeiten
 - Neue Sites starten automatisch im Maintenance Mode
 
