@@ -77,6 +77,7 @@ Internet → Cloudflare → Caddy (SSL)
 | `wp-shuffle-salts.sh` | Web-VM | Salts einer Site rotieren und die FluentSMTP-Zugangsdaten dabei neu verschlüsseln (sonst sind sie nach der Rotation unlesbar); von `setup-web.sh` nach `/usr/local/sbin` gelegt, PHP-Teil `fluentsmtp-keep.php` | Von den Rotations-Scripts aufgerufen |
 | `restore-wp.sh` | Web-VM | WordPress-Site aus Backup wiederherstellen (mit HTTP-Test + Auto-Rollback) | Bei Bedarf |
 | `backup-verify.sh` | Web-VM | Backup vorhanden und plausibel groß (ohne Entschlüsseln) | Wöchentlich (Cron) |
+| `pre-update-purge.sh` | Web-VM | Pre-Update-Snapshots spätestens nach 30 Tagen löschen | Täglich (Cron) |
 | `verify-backups-central.sh` | Admin-Host | Datei- und DB-Backups entschlüsseln und prüfen (Web-VMs, `--db-vm`) | Manuell oder launchd |
 | `status.sh` | Web-VM | Dashboard: Sites, Disk, Load, SSL, Updates, Backups | Bei Bedarf |
 | `tail-logs.sh` | Web-VM | Live-Logs einer Site (Nginx + PHP, farblich getrennt) | Bei Bedarf |
@@ -476,7 +477,8 @@ WantedBy=timers.target
 ### Pre-Update-Snapshots
 - Vor jedem WordPress-Update wird automatisch ein Schnell-Snapshot (Files + DB) angelegt
 - Speicherort: `/var/backups/wp-pre-update/<domain>_<timestamp>.{tar.gz,sql.gz}`
-- Retention: 5 letzte Snapshots pro Site
+- Retention: 5 letzte Snapshots pro Site, spätestens nach 30 Tagen gelöscht (`pre-update-purge.sh`, täglich 03:45; ohne `--apply` Trockenlauf)
+- PBS sichert die ganze VM samt Snapshots und Dumps und hält 3 Stände: Fristen in Datenschutztexten immer als Summe rechnen (Dump-Frist + 3 Tage)
 - Manueller Restore: `sudo bash restore-wp.sh` → SQL-/Tar-Datei aus diesem Verzeichnis wählen
 
 ---

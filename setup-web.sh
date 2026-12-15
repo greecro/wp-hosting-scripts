@@ -1187,6 +1187,13 @@ if [[ -f /usr/local/bin/backup-verify.sh ]] || [[ -f "$(dirname "$0")/backup-ver
     log "Backup-Verifikation eingerichtet (sonntags 04:00, Webhook bei Fehler)"
 fi
 
+# Pre-Update-Snapshots spätestens nach 30 Tagen löschen (täglich 03:45)
+if [[ -f "$(dirname "$0")/pre-update-purge.sh" ]]; then
+    install -m 755 "$(dirname "$0")/pre-update-purge.sh" /usr/local/bin/pre-update-purge.sh
+    echo "45 3 * * * root /usr/local/bin/hc-run.sh /etc/wp-hosting/hc-pre-update-purge.url /usr/local/bin/pre-update-purge.sh --apply >> /var/log/wp-pre-update-purge.log 2>&1" > /etc/cron.d/pre-update-purge
+    log "Löschfrist für Pre-Update-Snapshots eingerichtet (täglich 03:45, höchstens 30 Tage)"
+fi
+
 # Wöchentliches DB-Cleanup (Sonntag 05:00 — nach Backup-Verify)
 if [[ -f "$(dirname "$0")/db-cleanup.sh" ]]; then
     cp "$(dirname "$0")/db-cleanup.sh" /usr/local/bin/db-cleanup.sh
