@@ -264,7 +264,7 @@ Einzeln geladen braucht `maintenance.sh` die Datei `cache-purge-lib.sh` daneben
 | `server-cache.php` | Site-Health-Cache-Warnung unterdrücken |
 | `performance.php` | Heartbeat drosseln, Admin-Bar ausblenden, Author-Enumeration blockieren |
 | `maintenance-mode.php` | Maintenance Mode (Flag-Datei `/wp-content/.maintenance-active`) |
-| `eazyanalytics-pixel.php` | eazyanalytics-Tracking, sobald das Provisioning Pixel-Host + Key als Optionen gesetzt hat; vom Cookie-Consent (Kategorie `analytics`) bis zum Opt-in blockiert |
+| `eazyanalytics-pixel.php` | eazyanalytics-Tracking, sobald das Provisioning Pixel-Host + Key als Optionen gesetzt hat; vom Cookie-Consent (Kategorie `analytics`) bis zum Opt-in blockiert; beim Widerruf löscht FAZ die Local-Storage-Einträge des Trackers (Muster `__<Key>_*` über den Filter `faz_store_data`) |
 | `digital-checkout.php` | Widerrufsrecht-Checkbox bei WooCommerce (nur wenn virtuelle oder downloadbare Produkte im Warenkorb) |
 
 ### WooCommerce (zusätzlich)

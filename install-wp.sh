@@ -1157,6 +1157,16 @@ add_filter('faz_blocking_rules_client', function ($providers) {
     if ($h) { $providers[$h] = array('analytics'); }
     return $providers;
 });
+// Widerruf: FAZ löscht beim Ablehnen und bei jedem Aufruf ohne Einwilligung alle Cookies und
+// Local-Storage-Einträge, deren Name zu einer gesperrten Kategorie passt. Die Einträge des Trackers
+// heißen __<Pixel-Key>_visitor_uuid usw.; ohne dieses Muster blieben sie nach dem Widerruf stehen.
+add_filter('faz_store_data', function ($store) {
+    $k = get_option('eazyanalytics_pixel_key');
+    if (is_array($store) && wph_eazy_pixel_host() && is_string($k) && preg_match('/^[A-Za-z0-9]+$/', $k)) {
+        $store['_cookieCategoryMap'] = array('__' . $k . '_*' => 'analytics') + (array) ($store['_cookieCategoryMap'] ?? array());
+    }
+    return $store;
+});
 MUPLUGIN
 
 cat > "${SITE_PATH}/wp-content/mu-plugins/server-cache.php" <<'MUPLUGIN'
