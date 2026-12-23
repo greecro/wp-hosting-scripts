@@ -137,7 +137,7 @@ qm set "$TEMPLATE_ID" \
     --cipassword "$(printf '%s\n' "$ROOT_SSH_PASS" | openssl passwd -6 -stdin)" \
     --ipconfig0 "ip=dhcp"
 
-# Vendor-Daten: SSH-Passwort-Login aktivieren (läuft zusätzlich zu Proxmox-User-Daten)
+# Vendor-Daten: SSH nur mit Schlüssel, root gesperrt (läuft zusätzlich zu Proxmox-User-Daten)
 # 'snippets' auf Storage 'local' sicherstellen — ein frisches PVE hat den Content-Type nicht,
 # --cicustom vendor=local:snippets/... schlägt dann fehl.
 if ! pvesm status --content snippets 2>/dev/null | awk 'NR>1{print $1}' | grep -qx local; then
@@ -149,11 +149,13 @@ fi
 mkdir -p /var/lib/vz/snippets
 cat > /var/lib/vz/snippets/vm-vendor.yaml <<'EOF'
 #cloud-config
-ssh_pwauth: true
-disable_root: false
+# Entschärft 2026-12-23 (Freigabe Lena): kein Passwort-SSH, kein root-Login.
+# Zugang nur als ubuntu mit dem Schlüssel aus proxmox-create-vm.sh (--sshkeys).
+# 01-* gewinnt per first-match-wins über 50-cloud-init.conf.
+ssh_pwauth: false
+disable_root: true
 runcmd:
-  - sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-  - sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+  - printf 'PermitRootLogin no\nPasswordAuthentication no\n' > /etc/ssh/sshd_config.d/01-vendor-hardening.conf
   - systemctl restart ssh
 EOF
 qm set "$TEMPLATE_ID" --cicustom "vendor=local:snippets/vm-vendor.yaml"

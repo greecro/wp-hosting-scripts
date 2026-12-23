@@ -109,9 +109,10 @@ else
 fi
 info "Storage: ${BOLD}${STORAGE}${NC}"
 
-# Optionaler SSH Public Key
+# SSH Public Key (Pflicht seit 2026-12-23: vm-vendor.yaml sperrt Passwort-SSH, ohne Schlüssel kein Zugang)
 echo ""
-read -rp "SSH Public Key einfügen (leer = überspringen): " SSH_KEY
+read -rp "SSH Public Key einfügen: " SSH_KEY
+[[ "$SSH_KEY" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+)\  ]] || err "Kein gültiger SSH Public Key: Passwort-SSH ist gesperrt, ohne Schlüssel kommt niemand auf die VM."
 
 # Zufälliges Cloud-init Passwort
 CI_PASS=$(cat /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 20) || true
