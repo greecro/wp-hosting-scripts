@@ -1,6 +1,6 @@
 # AGENTS.md — wp-hosting-scripts
 
-Ausführungsschicht für das WordPress-Hosting auf PVE4: Proxmox-Template und VMs bauen,
+Ausführungsschicht für das WordPress-Hosting (VMs seit 2026-12-23 auf pve-fsn1 bei Hetzner, bis dahin PVE4; Template 9000 seit 2026-12-28 auf pve3): Proxmox-Template und VMs bauen,
 DB- und Web-Stack einrichten, Sites installieren, klonen, migrieren, sichern.
 Gemeinsame Instruktionsdatei für alle Agenten (Claude, Codex, Gemini);
 `CLAUDE.md` ist ein Symlink hierauf. Öffentlich (MIT) — **nichts Internes hier hinein.**
