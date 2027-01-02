@@ -2,7 +2,7 @@
 # Zentraler Entschlüsselungs-Check für wp-hosting-Backups.
 #
 # Läuft NICHT auf den VMs — die halten bewusst nur den öffentlichen
-# age-Recipient, nicht den privaten Key (keys/wp-hosting age Stack-Key in
+# age-Recipient, nicht den privaten Key (work/wp-hosting age Stack-Key in
 # 1Password). backup-verify.sh prüft dort deshalb nur noch Existenz/Größe;
 # die echte Entschlüsselbarkeit prüft dieses Script von einem Host mit
 # 1Password-Zugriff (Admin-Mac, Ops-Host).
@@ -81,8 +81,8 @@ if [[ -n "$AGE_KEY_FILE" ]]; then
     KEYF="$AGE_KEY_FILE"
     log "Key aus AGE_KEY_FILE"
 else
-    info "Hole privaten age-Key aus 1Password (keys/wp-hosting age Stack-Key)…"
-    (umask 077; op read "op://keys/wp-hosting age Stack-Key/private_key" > "$TMP/key.txt" 2>"$TMP/op-err.txt") || true
+    info "Hole privaten age-Key aus 1Password (work/wp-hosting age Stack-Key)…"
+    (umask 077; op read "op://work/wp-hosting age Stack-Key/private_key" > "$TMP/key.txt" 2>"$TMP/op-err.txt") || true
     if [[ ! -s "$TMP/key.txt" ]]; then
         err "Key konnte nicht geholt werden:"; cat "$TMP/op-err.txt" >&2
         exit 2
